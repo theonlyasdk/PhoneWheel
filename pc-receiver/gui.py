@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import qrcode
+from PIL import Image, ImageTk
 
 from gamepad_backend import XUSB_BUTTON_CHOICES
 from lucide_icons import draw_lucide_icon
@@ -95,6 +96,17 @@ def _load_private_inter_fonts() -> str:
     return "Segoe UI"
 
 
+def _find_asset(filename: str) -> Path | None:
+    meipass = getattr(sys, "_MEIPASS", None)
+    candidates = ([Path(meipass) / "assets" / filename] if meipass else []) + [
+        Path(__file__).resolve().parent / "assets" / filename
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return None
+
+
 class PhoneWheelGui:
     def __init__(self, worker: ReceiverWorker, config: dict[str, Any]) -> None:
         self.worker = worker
@@ -103,26 +115,46 @@ class PhoneWheelGui:
 
         self.root = tk.Tk()
         self.root.title("Phone Wheel Receiver")
-        meipass = getattr(sys, "_MEIPASS", None)
-        for ico_cand in (
-            ([Path(meipass) / "assets" / "phonewheel.ico"] if meipass else [])
-            + [Path(__file__).resolve().parent / "assets" / "phonewheel.ico"]
-        ):
-            if ico_cand.exists():
-                try:
-                    self.root.iconbitmap(default=str(ico_cand))
-                    break
-                except Exception:
-                    pass
+        ico_path = _find_asset("phonewheel.ico")
+        if ico_path is not None:
+            try:
+                self.root.iconbitmap(default=str(ico_path))
+            except Exception:
+                pass
+        png_path = _find_asset("splash_wheel.png")
+        self._window_icon_photo: tk.PhotoImage | None = None
+        if png_path is not None:
+            try:
+                self._window_icon_photo = tk.PhotoImage(file=str(png_path))
+                self.root.iconphoto(True, self._window_icon_photo)
+            except Exception:
+                pass
+
         self.root.geometry("1040x640")
         self.root.minsize(920, 580)
         self.root.configure(bg=BG)
         apply_windows_rounded_frame(self.root)
 
         self.active_tab = "monitor"
+        self.wheel_style = "vector"
         self.visual_angle_deg = 0.0
+        self._prev_target_deg = 0.0
+        self._ui_gas_val = 0.0
+        self._prev_gas_raw = 0
+        self._ui_brake_val = 0.0
+        self._prev_brake_raw = 0
         self.qr_ip_index = 0
         self._installing_vigem = False
+
+        self._realistic_wheel_src: Image.Image | None = None
+        if png_path is not None:
+            try:
+                self._realistic_wheel_src = (
+                    Image.open(png_path).convert("RGBA").resize((174, 174), Image.Resampling.LANCZOS)
+                )
+            except Exception:
+                self._realistic_wheel_src = None
+        self._wheel_photo: ImageTk.PhotoImage | None = None
 
         self._nav_buttons: dict[str, RoundedButton] = {}
         self._btn_chips: dict[int, tuple[tk.Canvas, int, int, str, str, str]] = {}
@@ -956,12 +988,30 @@ class PhoneWheelGui:
         c.delete("all")
         cx, cy = 110.0, 102.0
         r = 76.0
+
+        if self.wheel_style == "realistic" and self._realistic_wheel_src is not None:
+            rotated = self._realistic_wheel_src.rotate(-angle_deg, resample=Image.Resampling.BILINEAR)
+            self._wheel_photo = ImageTk.PhotoImage(rotated)
+            c.create_image(cx, cy, image=self._wheel_photo)
+            return
+
         rad = math.radians(angle_deg)
         cos_a = math.cos(rad)
         sin_a = math.sin(rad)
 
         def rot(x: float, y: float) -> tuple[float, float]:
             return cx + x * cos_a - y * sin_a, cy + x * sin_a + y * cos_a
+
+        if self.wheel_style == "simple":
+            s1, s2 = rot(-r, 0), rot(r, 0)
+            v1, v2 = rot(0, 0), rot(0, r)
+            c.create_line(*s1, *s2, fill="#2B2C34", width=13)
+            c.create_line(*v1, *v2, fill="#2B2C34", width=13)
+            c.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#3E404B", width=15)
+            m1, m2 = rot(0, -r - 7), rot(0, -r + 7)
+            c.create_line(*m1, *m2, fill=ACCENT, width=5)
+            c.create_oval(cx - r * 0.23, cy - r * 0.23, cx + r * 0.23, cy + r * 0.23, fill="#1A1B20", outline="")
+            return
 
         # Horizontal spoke bar
         p1, p2, p3, p4 = rot(-r * 0.9, -9), rot(r * 0.9, -9), rot(r * 0.9, 9), rot(-r * 0.9, 9)
@@ -1008,7 +1058,7 @@ class PhoneWheelGui:
         c.create_oval(cx - cap_r * 0.34, cy - cap_r * 0.34, cx + cap_r * 0.34, cy + cap_r * 0.34, outline=ACCENT, width=2)
         c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=TEXT_PRIMARY, outline="")
 
-    def _draw_pedal(self, canvas: tk.Canvas, pct_lbl: tk.Label, raw_val: int) -> None:
+    def _draw_pedal(self, canvas: tk.Canvas, pct_lbl: tk.Label, raw_val: float) -> None:
         frac = max(0.0, min(1.0, raw_val / 255.0))
         pct_lbl.configure(text=f"{round(frac * 100)}%")
         canvas.delete("all")
@@ -1028,7 +1078,31 @@ class PhoneWheelGui:
         snap: ReceiverSnapshot = self.worker.get_snapshot()
         norm = snap.steer / 32767.0 if snap.steer >= 0 else snap.steer / 32768.0
         target_deg = norm * 90.0
-        self.visual_angle_deg += (target_deg - self.visual_angle_deg) * 0.45
+        delta_deg = abs(target_deg - self._prev_target_deg)
+        if delta_deg > 0.08 or abs(target_deg) >= 1.8:
+            self.visual_angle_deg = target_deg
+        else:
+            self.visual_angle_deg += (target_deg - self.visual_angle_deg) * 0.18
+            if abs(target_deg - self.visual_angle_deg) < 0.15:
+                self.visual_angle_deg = target_deg
+        self._prev_target_deg = target_deg
+
+        # Inactive reset lerp on desktop pedals cleanly matching Android
+        if snap.brake > 0 and snap.brake != self._prev_brake_raw or snap.brake >= 3:
+            self._ui_brake_val = float(snap.brake)
+        else:
+            self._ui_brake_val += (float(snap.brake) - self._ui_brake_val) * 0.22
+            if abs(float(snap.brake) - self._ui_brake_val) < 0.5:
+                self._ui_brake_val = float(snap.brake)
+        self._prev_brake_raw = snap.brake
+
+        if snap.gas > 0 and snap.gas != self._prev_gas_raw or snap.gas >= 3:
+            self._ui_gas_val = float(snap.gas)
+        else:
+            self._ui_gas_val += (float(snap.gas) - self._ui_gas_val) * 0.22
+            if abs(float(snap.gas) - self._ui_gas_val) < 0.5:
+                self._ui_gas_val = float(snap.gas)
+        self._prev_gas_raw = snap.gas
 
         if snap.failsafe_tripped:
             if self.worker.bind_error:
@@ -1050,6 +1124,9 @@ class PhoneWheelGui:
                 fg=TEXT_PRIMARY,
             )
 
+        if snap.wheel_style != self.wheel_style:
+            self.wheel_style = snap.wheel_style
+
         self._draw_wheel(self.visual_angle_deg)
         rounded_deg = round(self.visual_angle_deg)
         if snap.gamepad_mode:
@@ -1060,8 +1137,8 @@ class PhoneWheelGui:
             self.deg_lbl.configure(
                 text=f"+{rounded_deg}°" if rounded_deg > 0 else f"{rounded_deg}°"
             )
-        self._draw_pedal(self.brake_canvas, self.brake_pct_lbl, snap.brake)
-        self._draw_pedal(self.gas_canvas, self.gas_pct_lbl, snap.gas)
+        self._draw_pedal(self.brake_canvas, self.brake_pct_lbl, self._ui_brake_val)
+        self._draw_pedal(self.gas_canvas, self.gas_pct_lbl, self._ui_gas_val)
 
         gp_highlight = {
             BTN_HANDBRAKE: GP_B,

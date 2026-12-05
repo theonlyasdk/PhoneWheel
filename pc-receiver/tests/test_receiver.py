@@ -79,6 +79,23 @@ def test_packet_roundtrip_and_exact_bytes() -> None:
     assert decoded.token == token
     assert decoded.is_ping is True
     assert decoded.is_neutral is False
+    assert decoded.wheel_style == "vector"
+
+    for code, expected in ((0, "vector"), (1, "realistic"), (2, "simple")):
+        raw_style = encode_packet(
+            seq=10,
+            steer=0,
+            gas=0,
+            brake=0,
+            buttons=0,
+            shift=0,
+            token=token,
+            flags=FLAG_PING | (code << 4),
+        )
+        dec_style = decode_packet(raw_style)
+        assert dec_style is not None
+        assert dec_style.is_ping is True
+        assert dec_style.wheel_style == expected
 
 
 def test_gamepad_v2_roundtrip_and_routing() -> None:

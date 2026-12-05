@@ -17,9 +17,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -50,58 +53,75 @@ class MainActivity : ComponentActivity() {
         setContent {
             PhoneWheelTheme {
                 var showSplash by remember { mutableStateOf(!PhoneWheelRuntime.hasShownLaunchSplash) }
+                val splashReveal = remember {
+                    mutableFloatStateOf(if (PhoneWheelRuntime.hasShownLaunchSplash) 1f else 0f)
+                }
                 val cfg = PhoneWheelRuntime.connectionConfig
                 val isReady = cfg.setupDone && cfg.host.isNotBlank() && cfg.pairingCode.length == 6
-                Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
-                    if (!isReady) {
-                        SetupCardScreen(
-                            initialConfig = cfg,
-                            haptics = PhoneWheelRuntime.haptics,
-                            hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
-                            onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
-                            onStartDriving = { updated ->
-                                PhoneWheelRuntime.updateConnection(updated)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                // Pure matrix scale-in from depth without offscreen alpha saveLayer
+                                val r = splashReveal.floatValue
+                                val s = 0.88f + 0.12f * r
+                                scaleX = s
+                                scaleY = s
                             },
-                        )
-                    } else {
-                        Crossfade(
-                            targetState = PhoneWheelRuntime.isGamepadMode,
-                            animationSpec = tween(durationMillis = 180),
-                            label = "ModeSwitch",
-                        ) { gamepadMode ->
-                            if (gamepadMode) {
-                                GamepadScreen(
-                                    stateHolder = PhoneWheelRuntime.stateHolder,
-                                    haptics = PhoneWheelRuntime.haptics,
-                                    gyroStickEnabled = PhoneWheelRuntime.gamepadGyroLeftStick,
-                                    onToggleGyroStick = { PhoneWheelRuntime.setGamepadGyroStick(it) },
-                                    onSwitchToWheel = { PhoneWheelRuntime.switchGamepadMode(false) },
-                                    onOpenSettings = { openSettingsActivity() },
-                                )
-                            } else {
-                                DriveScreen(
-                                    stateHolder = PhoneWheelRuntime.stateHolder,
-                                    haptics = PhoneWheelRuntime.haptics,
-                                    steerSettings = PhoneWheelRuntime.steerSettings,
-                                    appSettings = PhoneWheelRuntime.appSettings,
-                                    layoutConfig = PhoneWheelRuntime.customLayoutConfig,
-                                    isEditingLayout = PhoneWheelRuntime.isEditingLayout,
-                                    hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
-                                    onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
-                                    onMoveControl = { slot, dx, dy -> PhoneWheelRuntime.moveControlSlot(slot, dx, dy) },
-                                    onFinishEditingLayout = { PhoneWheelRuntime.finishLayoutEditor() },
-                                    onResetLayoutOffsets = { PhoneWheelRuntime.resetLayoutOffsets() },
-                                    onSwitchToGamepad = { PhoneWheelRuntime.switchGamepadMode(true) },
-                                    onOpenSettings = { openSettingsActivity() },
-                                )
+                    ) {
+                        if (!isReady) {
+                            SetupCardScreen(
+                                initialConfig = cfg,
+                                haptics = PhoneWheelRuntime.haptics,
+                                hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
+                                onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
+                                onStartDriving = { updated ->
+                                    PhoneWheelRuntime.updateConnection(updated)
+                                },
+                            )
+                        } else {
+                            Crossfade(
+                                targetState = PhoneWheelRuntime.isGamepadMode,
+                                animationSpec = tween(durationMillis = 180),
+                                label = "ModeSwitch",
+                            ) { gamepadMode ->
+                                if (gamepadMode) {
+                                    GamepadScreen(
+                                        stateHolder = PhoneWheelRuntime.stateHolder,
+                                        haptics = PhoneWheelRuntime.haptics,
+                                        gyroStickEnabled = PhoneWheelRuntime.gamepadGyroLeftStick,
+                                        onToggleGyroStick = { PhoneWheelRuntime.setGamepadGyroStick(it) },
+                                        onSwitchToWheel = { PhoneWheelRuntime.switchGamepadMode(false) },
+                                        onOpenSettings = { openSettingsActivity() },
+                                    )
+                                } else {
+                                    DriveScreen(
+                                        stateHolder = PhoneWheelRuntime.stateHolder,
+                                        haptics = PhoneWheelRuntime.haptics,
+                                        steerSettings = PhoneWheelRuntime.steerSettings,
+                                        appSettings = PhoneWheelRuntime.appSettings,
+                                        layoutConfig = PhoneWheelRuntime.customLayoutConfig,
+                                        isEditingLayout = PhoneWheelRuntime.isEditingLayout,
+                                        hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
+                                        onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
+                                        onMoveControl = { slot, dx, dy -> PhoneWheelRuntime.moveControlSlot(slot, dx, dy) },
+                                        onFinishEditingLayout = { PhoneWheelRuntime.finishLayoutEditor() },
+                                        onResetLayoutOffsets = { PhoneWheelRuntime.resetLayoutOffsets() },
+                                        onSwitchToGamepad = { PhoneWheelRuntime.switchGamepadMode(true) },
+                                        onOpenSettings = { openSettingsActivity() },
+                                    )
+                                }
                             }
                         }
                     }
 
                     if (showSplash) {
                         SplashZoomOverlay(
+                            revealState = splashReveal,
                             onFinished = {
                                 PhoneWheelRuntime.hasShownLaunchSplash = true
+                                splashReveal.floatValue = 1f
                                 showSplash = false
                             },
                         )

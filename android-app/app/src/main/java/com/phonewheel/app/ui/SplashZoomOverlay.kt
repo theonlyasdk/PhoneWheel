@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -124,6 +125,7 @@ private fun buildRadialZoomBlurWheel(source: Bitmap, targetPx: Int = 256): Image
  */
 @Composable
 fun SplashZoomOverlay(
+    revealState: MutableFloatState,
     onFinished: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -138,6 +140,7 @@ fun SplashZoomOverlay(
     val progressState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
+        revealState.floatValue = 0f
         val startNs = withFrameNanos { it }
         val holdNs = 80_000_000L
         val durationNs = 1_260_000_000L
@@ -147,15 +150,20 @@ fun SplashZoomOverlay(
                 val elapsed = frameNs - startNs
                 if (elapsed < holdNs) {
                     progressState.floatValue = 0f
+                    revealState.floatValue = 0f
                     false
                 } else {
                     val t = ((elapsed - holdNs).toDouble() / durationNs.toDouble()).toFloat().coerceIn(0f, 1f)
                     progressState.floatValue = t
+                    val fly = ((t - 0.56f) / 0.44f).coerceIn(0f, 1f)
+                    val zoomT = ((fly - 0.22f) / 0.78f).coerceIn(0f, 1f)
+                    revealState.floatValue = quinticEase(((zoomT - 0.12f) / 0.88f).coerceIn(0f, 1f))
                     t >= 1f
                 }
             }
             if (done) break
         }
+        revealState.floatValue = 1f
         onFinished()
     }
 
@@ -175,7 +183,7 @@ fun SplashZoomOverlay(
         val mainScale = when {
             flyT <= 0f -> 1f
             flyT <= 0.22f -> 1f - 0.18f * crouchEase
-            else -> 0.82f + depthEase * 9.0f
+            else -> 0.82f + depthEase * 13.5f
         }
 
         val backdropAlpha = 1f - quinticEase(((zoomT - 0.22f) / 0.56f).coerceIn(0f, 1f))
@@ -215,16 +223,28 @@ fun SplashZoomOverlay(
 
         // 2. Optical radial zoom warp ghosts during positive-Z fly-out
         if (zTrailAlpha > 0.01f) {
-            val trailScale = mainScale * 0.80f
+            val s1 = mainScale * 0.72f
             withTransform({
-                scale(trailScale, trailScale, center)
+                scale(s1, s1, center)
                 rotate(sample.deg, center)
             }) {
                 drawImage(
                     image = zoomBlurWheel,
                     dstOffset = topLeft,
                     dstSize = dstSize,
-                    alpha = (zTrailAlpha * 0.80f * mainAlpha).coerceIn(0f, 1f),
+                    alpha = (zTrailAlpha * 0.52f * mainAlpha).coerceIn(0f, 1f),
+                )
+            }
+            val s2 = mainScale * 0.85f
+            withTransform({
+                scale(s2, s2, center)
+                rotate(sample.deg, center)
+            }) {
+                drawImage(
+                    image = zoomBlurWheel,
+                    dstOffset = topLeft,
+                    dstSize = dstSize,
+                    alpha = (zTrailAlpha * 0.82f * mainAlpha).coerceIn(0f, 1f),
                 )
             }
         }

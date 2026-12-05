@@ -1,5 +1,6 @@
 package com.phonewheel.app.protocol
 
+import com.phonewheel.app.input.WheelStyle
 import com.phonewheel.app.net.QrPairParser
 import com.phonewheel.app.net.UdpDiscovery
 import com.phonewheel.app.state.WheelStateHolder
@@ -95,5 +96,28 @@ class WheelPacketTest {
         holder.setButtonPressed(WheelPacket.BTN_CAMERA, false)
         assertTrue((holder.readEffectiveDriveButtons(nowMs + 10L) and WheelPacket.BTN_CAMERA) != 0)
         assertEquals(0, holder.readEffectiveDriveButtons(nowMs + 120L) and WheelPacket.BTN_CAMERA)
+    }
+
+    @Test
+    fun wheelStyleFlagBitsEncodeAndPreservePingBit() {
+        val vectorBits = WheelPacket.wheelStyleFlagBits(WheelStyle.SPORT)
+        val realisticBits = WheelPacket.wheelStyleFlagBits(WheelStyle.REALISTIC)
+        val simpleBits = WheelPacket.wheelStyleFlagBits(WheelStyle.MINIMAL)
+
+        assertEquals(0, vectorBits)
+        assertEquals(1 shl 4, realisticBits)
+        assertEquals(2 shl 4, simpleBits)
+
+        val pkt = WheelPacket.encode(
+            seq = 1L,
+            steer = 0,
+            gas = 0,
+            brake = 0,
+            buttons = 0,
+            shift = 0,
+            token = 1234L,
+            flags = WheelPacket.FLAG_PING or realisticBits,
+        )
+        assertEquals((WheelPacket.FLAG_PING or realisticBits).toByte(), pkt[3])
     }
 }

@@ -20,6 +20,9 @@ PACKET_STRUCT_GAMEPAD = struct.Struct("<2sBBIhhhhBBHI")
 
 FLAG_PING = 0x01
 FLAG_NEUTRAL = 0x02
+FLAG_WHEEL_STYLE_SHIFT = 4
+FLAG_WHEEL_STYLE_MASK = 0x30
+_WHEEL_STYLE_BY_CODE = {0: "vector", 1: "realistic", 2: "simple"}
 
 # Driving mode (v1) button bits
 BTN_HANDBRAKE = 1 << 0
@@ -78,6 +81,11 @@ class WheelPacket:
     @property
     def is_gamepad_mode(self) -> bool:
         return self.version == VERSION_GAMEPAD
+
+    @property
+    def wheel_style(self) -> str:
+        code = (self.flags & FLAG_WHEEL_STYLE_MASK) >> FLAG_WHEEL_STYLE_SHIFT
+        return _WHEEL_STYLE_BY_CODE.get(code, "vector")
 
 
 def derive_token(code: str) -> int:

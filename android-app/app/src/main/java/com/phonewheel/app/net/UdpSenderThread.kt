@@ -159,7 +159,8 @@ class UdpSenderThread(
                 val seq = seqCounter.getAndIncrement() and 0xFFFFFFFFL
 
                 val isPing = (loopStart - lastPingNanos) >= 1_000_000_000L
-                val flags = if (isPing) WheelPacket.FLAG_PING else 0
+                val styleBits = WheelPacket.wheelStyleFlagBits(stateHolder.appSettings.wheelStyle)
+                val flags = (if (isPing) WheelPacket.FLAG_PING else 0) or styleBits
                 if (isPing) {
                     lastPingNanos = loopStart
                     pingSentNanos[seq] = loopStart

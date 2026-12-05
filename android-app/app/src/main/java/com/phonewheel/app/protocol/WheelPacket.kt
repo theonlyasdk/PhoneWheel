@@ -1,5 +1,6 @@
 package com.phonewheel.app.protocol
 
+import com.phonewheel.app.input.WheelStyle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -14,6 +15,17 @@ object WheelPacket {
 
     const val FLAG_PING: Int = 0x01
     const val FLAG_NEUTRAL: Int = 0x02
+    const val FLAG_WHEEL_STYLE_SHIFT: Int = 4
+    const val FLAG_WHEEL_STYLE_MASK: Int = 0x30
+
+    fun wheelStyleFlagBits(style: WheelStyle): Int {
+        val code = when (style) {
+            WheelStyle.SPORT -> 0
+            WheelStyle.REALISTIC -> 1
+            WheelStyle.MINIMAL -> 2
+        }
+        return (code shl FLAG_WHEEL_STYLE_SHIFT) and FLAG_WHEEL_STYLE_MASK
+    }
 
     // Driving mode (v1) button bits
     const val BTN_HANDBRAKE: Int = 1 shl 0

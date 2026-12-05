@@ -126,6 +126,14 @@ def load_config(path: Path) -> dict[str, Any]:
         return json.load(fh)
 
 
+def save_config_keys(updates: dict[str, Any], config_path: Path = DEFAULT_CONFIG_PATH) -> None:
+    """Persist partial key updates into config.json safely."""
+    cfg = load_config(config_path)
+    cfg.update(updates)
+    with config_path.open("w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2)
+
+
 @dataclass(slots=True)
 class ReceiverSnapshot:
     paired_ip: str | None = None
@@ -143,6 +151,7 @@ class ReceiverSnapshot:
     ly: int = 0
     rx: int = 0
     ry: int = 0
+    wheel_style: str = "vector"
 
 
 class ReceiverSession:
@@ -353,10 +362,7 @@ class ReceiverWorker:
         with self._lock:
             if isinstance(self._backend, X360Backend):
                 self._backend.update_button_map(self.x360_button_map)
-        cfg = load_config(config_path)
-        cfg["x360_button_map"] = dict(custom_map)
-        with config_path.open("w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2)
+        save_config_keys({"x360_button_map": dict(custom_map)}, config_path)
 
     def test_xusb_button(self, xusb_name: str) -> None:
         with self._lock:
@@ -383,6 +389,7 @@ class ReceiverWorker:
                 ly=s.ly,
                 rx=s.rx,
                 ry=s.ry,
+                wheel_style=s.wheel_style,
             )
 
     def stop(self) -> None:
@@ -430,6 +437,7 @@ class ReceiverWorker:
                         self._snapshot.ly = pkt.ly
                         self._snapshot.rx = pkt.rx
                         self._snapshot.ry = pkt.ry
+                        self._snapshot.wheel_style = pkt.wheel_style
                         self._snapshot.paired_ip = self._session.paired_ip
                         self._snapshot.failsafe_tripped = False
                         self._snapshot.jitter_ms = self._session.jitter_ema_ms
