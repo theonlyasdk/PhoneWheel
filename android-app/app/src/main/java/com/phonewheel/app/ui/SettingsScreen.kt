@@ -2,6 +2,7 @@ package com.phonewheel.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,6 +68,7 @@ import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerPosture
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.input.WheelStyle
+import com.phonewheel.app.input.WheelVisualState
 import com.phonewheel.app.net.QrPairParser
 import com.phonewheel.app.net.UdpDiscovery
 import com.phonewheel.app.state.WheelStateHolder
@@ -137,36 +139,19 @@ fun SettingsScreen(
     LaunchedEffect(stateHolder) {
         var lastStatsNs = 0L
         var prevFrameNs = 0L
-        var prevTarget = 0f
-        var seenResetEpoch = stateHolder.steerResetEpoch.get()
-        var isResetEasing = false
+        var wheelVisual = WheelVisualState(lastResetEpoch = stateHolder.steerResetEpoch.get())
         while (true) {
             withFrameNanos { frameNs ->
                 val dtSec = if (prevFrameNs == 0L) 0.016f else ((frameNs - prevFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 prevFrameNs = frameNs
 
-                val target = stateHolder.steerNormalized
-                val delta = kotlin.math.abs(target - prevTarget)
-                val epoch = stateHolder.steerResetEpoch.get()
-                if (epoch != seenResetEpoch) {
-                    seenResetEpoch = epoch
-                    isResetEasing = true
-                }
-                if (isResetEasing && delta > 0.012f && kotlin.math.abs(target) > 0.03f) {
-                    isResetEasing = false
-                }
-                val isActive = !isResetEasing && (delta > 0.0008f || kotlin.math.abs(target) >= 0.02f)
-                previewSteerNorm = SteerMath.lerpWhenInactive(
-                    current = previewSteerNorm,
-                    target = target,
-                    isActiveInput = isActive,
+                wheelVisual = SteerMath.stepWheelVisual(
+                    state = wheelVisual,
+                    targetNorm = stateHolder.steerNormalized,
+                    resetEpoch = stateHolder.steerResetEpoch.get(),
                     dtSeconds = dtSec,
-                    speed = 10f,
-                    snapEpsilon = 0.0015f,
-                ).also { next ->
-                    if (next == target) isResetEasing = false
-                }
-                prevTarget = target
+                )
+                previewSteerNorm = wheelVisual.displayNorm
 
                 if (frameNs - lastStatsNs >= 150_000_000L) {
                     lastStatsNs = frameNs
@@ -314,13 +299,28 @@ fun SettingsScreen(
                             valueRange = 0f..10f,
                             onValueChange = { onUpdateSteerSettings(steerSettings.copy(deadzoneDeg = it)) },
                         )
+                        val curveVal = steerSettings.curveExponent
+                        val curveIsLinear = kotlin.math.abs(curveVal - 1.0f) < 0.02f
                         ConjoinedSliderItem(
                             position = ConjoinedPosition.MIDDLE,
                             title = "Response curve",
-                            valueText = "%.2f".format(steerSettings.curveExponent),
-                            value = steerSettings.curveExponent,
+                            subtitle = "1.00 = linear 1:1 rotation (< 1.00 boosts center, > 1.00 softens center)",
+                            valueText = when {
+                                curveIsLinear -> "1.00 (Linear)"
+                                curveVal < 1.0f -> "${"%.2f".format(curveVal)} (Fast center)"
+                                else -> "${"%.2f".format(curveVal)} (Soft center)"
+                            },
+                            value = curveVal,
                             valueRange = 0.5f..2.5f,
-                            onValueChange = { onUpdateSteerSettings(steerSettings.copy(curveExponent = it)) },
+                            resetLabel = if (curveIsLinear) null else "Set 1:1",
+                            onResetClick = {
+                                haptics.triggerUiTap()
+                                onUpdateSteerSettings(steerSettings.copy(curveExponent = 1.0f))
+                            },
+                            onValueChange = { raw ->
+                                val snapped = if (kotlin.math.abs(raw - 1.0f) < 0.04f) 1.0f else raw
+                                onUpdateSteerSettings(steerSettings.copy(curveExponent = snapped))
+                            },
                         )
                         ConjoinedSliderItem(
                             position = ConjoinedPosition.MIDDLE,
@@ -557,9 +557,10 @@ fun SettingsScreen(
                                 },
                                 selected = appSettings.hapticStrength == level,
                                 haptics = haptics,
+                                triggerTapHaptic = false,
                                 onClick = {
                                     onUpdateAppSettings(appSettings.copy(hapticStrength = level))
-                                    haptics.triggerTest()
+                                    haptics.previewStrength(level)
                                 },
                             )
                         }
@@ -575,9 +576,10 @@ fun SettingsScreen(
                                 subtitle = "Vibration profile for buttons and pedals",
                                 selected = appSettings.hapticType == type,
                                 haptics = haptics,
+                                triggerTapHaptic = false,
                                 onClick = {
                                     onUpdateAppSettings(appSettings.copy(hapticType = type))
-                                    haptics.triggerTest(type)
+                                    haptics.previewType(type)
                                 },
                             )
                         }
@@ -587,8 +589,10 @@ fun SettingsScreen(
                             subtitle = "Add a light release tick when lifting off buttons or pedals",
                             checked = appSettings.hapticOnRelease,
                             haptics = haptics,
-                            onCheckedChange = {
-                                onUpdateAppSettings(appSettings.copy(hapticOnRelease = it))
+                            triggerTapHaptic = false,
+                            onCheckedChange = { enabled ->
+                                onUpdateAppSettings(appSettings.copy(hapticOnRelease = enabled))
+                                if (enabled) haptics.previewRelease()
                             },
                         )
                         ConjoinedItem(position = ConjoinedPosition.LAST) {
@@ -614,24 +618,20 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.DISPLAY -> {
-                    SectionLabel("Steering wheel & HUD")
+                    SectionLabel("Wheel style")
+                    WheelStyleHorizontalSelector(
+                        selectedStyle = appSettings.wheelStyle,
+                        previewAngleDeg = previewDeg,
+                        haptics = haptics,
+                        onSelectStyle = { style ->
+                            onUpdateAppSettings(appSettings.copy(wheelStyle = style))
+                        },
+                    )
+
+                    SectionLabel("HUD options")
                     ConjoinedGroup {
-                        WheelStyle.entries.forEachIndexed { idx, style ->
-                            ConjoinedRadioItem(
-                                position = if (idx == 0) ConjoinedPosition.FIRST else ConjoinedPosition.MIDDLE,
-                                title = style.label,
-                                subtitle = when (style) {
-                                    WheelStyle.SPORT -> "Clean vector sport rim, switch pods, and V-spoke trim"
-                                    WheelStyle.REALISTIC -> "Detailed studio-rendered 3D steering wheel"
-                                    WheelStyle.MINIMAL -> "Minimalist ring with 12-o'clock center marker"
-                                },
-                                selected = appSettings.wheelStyle == style,
-                                haptics = haptics,
-                                onClick = { onUpdateAppSettings(appSettings.copy(wheelStyle = style)) },
-                            )
-                        }
                         ConjoinedSwitchItem(
-                            position = ConjoinedPosition.MIDDLE,
+                            position = ConjoinedPosition.FIRST,
                             title = "Show degree readout",
                             subtitle = "Display live steering angle below the wheel",
                             checked = appSettings.showDegreeReadout,
@@ -1173,18 +1173,105 @@ private fun ConjoinedItem(
 }
 
 @Composable
+private fun WheelStyleHorizontalSelector(
+    selectedStyle: WheelStyle,
+    previewAngleDeg: Float,
+    haptics: HapticController,
+    onSelectStyle: (WheelStyle) -> Unit,
+) {
+    // Explicit visual sort: Simple -> Vector -> Realistic
+    val orderedStyles = listOf(WheelStyle.MINIMAL, WheelStyle.SPORT, WheelStyle.REALISTIC)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        orderedStyles.forEach { style ->
+            val selected = selectedStyle == style
+            val shape = RoundedCornerShape(16.dp)
+            val caption = when (style) {
+                WheelStyle.MINIMAL -> "Clean ring & top marker"
+                WheelStyle.SPORT -> "Switch pods & V-spoke"
+                WheelStyle.REALISTIC -> "Realistic studio rim"
+            }
+
+            Surface(
+                onClick = {
+                    haptics.triggerButtonPress()
+                    onSelectStyle(style)
+                },
+                shape = shape,
+                color = if (selected) WheelPalette.AccentTint else WheelPalette.Surface,
+                border = if (selected) BorderStroke(1.5.dp, WheelPalette.Accent) else null,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(shape),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Showcase preview stage: rotates live as the user tilts their phone
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF0C0C10),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WheelGraphic(
+                                rotationDegProvider = { previewAngleDeg },
+                                displayAngleDeg = previewAngleDeg,
+                                showDegreeReadout = false,
+                                wheelStyle = style,
+                                size = 78.dp,
+                            )
+                        }
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = style.label,
+                            color = if (selected) Color.White else WheelPalette.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
+                        Text(
+                            text = caption,
+                            color = WheelPalette.TextSecondary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ConjoinedRadioItem(
     position: ConjoinedPosition,
     title: String,
     subtitle: String,
     selected: Boolean,
     haptics: HapticController,
+    triggerTapHaptic: Boolean = true,
     onClick: () -> Unit,
 ) {
     ConjoinedItem(
         position = position,
         onClick = {
-            haptics.triggerUiTap()
+            if (triggerTapHaptic) haptics.triggerUiTap()
             onClick()
         },
     ) {
@@ -1204,7 +1291,7 @@ private fun ConjoinedRadioItem(
             RadioButton(
                 selected = selected,
                 onClick = {
-                    haptics.triggerUiTap()
+                    if (triggerTapHaptic) haptics.triggerUiTap()
                     onClick()
                 },
             )
@@ -1219,6 +1306,9 @@ private fun ConjoinedSliderItem(
     valueText: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    subtitle: String? = null,
+    resetLabel: String? = null,
+    onResetClick: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit,
 ) {
     ConjoinedItem(position = position) {
@@ -1228,13 +1318,46 @@ private fun ConjoinedSliderItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                Text(
-                    text = valueText,
-                    color = WheelPalette.Accent,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                ) {
+                    Text(title, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WheelPalette.TextSecondary,
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (resetLabel != null && onResetClick != null) {
+                        Surface(
+                            onClick = onResetClick,
+                            shape = RoundedCornerShape(8.dp),
+                            color = WheelPalette.AccentTint,
+                        ) {
+                            Text(
+                                text = resetLabel,
+                                color = WheelPalette.Accent,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = valueText,
+                        color = WheelPalette.Accent,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                    )
+                }
             }
             Slider(
                 value = value,
@@ -1252,12 +1375,13 @@ private fun ConjoinedSwitchItem(
     subtitle: String,
     checked: Boolean,
     haptics: HapticController,
+    triggerTapHaptic: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     ConjoinedItem(
         position = position,
         onClick = {
-            haptics.triggerUiTap()
+            if (triggerTapHaptic) haptics.triggerUiTap()
             onCheckedChange(!checked)
         },
     ) {
@@ -1281,7 +1405,7 @@ private fun ConjoinedSwitchItem(
             Switch(
                 checked = checked,
                 onCheckedChange = {
-                    haptics.triggerUiTap()
+                    if (triggerTapHaptic) haptics.triggerUiTap()
                     onCheckedChange(it)
                 },
             )

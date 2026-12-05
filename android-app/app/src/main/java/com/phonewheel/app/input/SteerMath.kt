@@ -39,6 +39,13 @@ enum class WheelStyle(val label: String) {
     MINIMAL("Simple Ring"),
 }
 
+data class WheelVisualState(
+    val liveNorm: Float = 0f,
+    val resetOffset: Float = 0f,
+    val displayNorm: Float = 0f,
+    val lastResetEpoch: Long = 0L,
+)
+
 data class SteerSettings(
     val posture: SteerPosture = SteerPosture.WHEEL,
     val lockToLockDeg: Float = 180f,
@@ -181,5 +188,44 @@ object SteerMath {
         val alpha = (1f - exp(-speed * dtSeconds.coerceIn(0.001f, 0.05f))).coerceIn(0f, 1f)
         val next = current + diff * alpha
         return if (abs(target - next) <= snapEpsilon) target else next
+    }
+
+    /**
+     * Advance the UI steering display uniformly across [-1, 1] without any center-zone cutoff
+     * or threshold snapping, while smoothly gliding explicit recenter resets via an additive offset.
+     */
+    fun stepWheelVisual(
+        state: WheelVisualState,
+        targetNorm: Float,
+        resetEpoch: Long,
+        dtSeconds: Float,
+    ): WheelVisualState {
+        val nextOffsetBase = if (resetEpoch != state.lastResetEpoch) {
+            (state.displayNorm - targetNorm).coerceIn(-2f, 2f)
+        } else {
+            state.resetOffset
+        }
+        val nextLive = lerpWhenInactive(
+            current = state.liveNorm,
+            target = targetNorm,
+            isActiveInput = false,
+            dtSeconds = dtSeconds,
+            speed = 48f,
+            snapEpsilon = 0.0002f,
+        )
+        val nextOffset = lerpWhenInactive(
+            current = nextOffsetBase,
+            target = 0f,
+            isActiveInput = false,
+            dtSeconds = dtSeconds,
+            speed = 11f,
+            snapEpsilon = 0.0008f,
+        )
+        return WheelVisualState(
+            liveNorm = nextLive,
+            resetOffset = nextOffset,
+            displayNorm = (nextLive + nextOffset).coerceIn(-1f, 1f),
+            lastResetEpoch = resetEpoch,
+        )
     }
 }

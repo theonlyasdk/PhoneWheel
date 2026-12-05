@@ -9,6 +9,7 @@ import com.phonewheel.app.haptics.HapticController
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.state.WheelStateHolder
 import kotlin.math.abs
+import kotlin.math.pow
 
 /**
  * Reads device orientation at ~200 Hz (5,000 us) with continuous multi-turn angle unwrapping
@@ -32,6 +33,7 @@ class SteerSensorManager(
     private var continuousRawDeg = 0f
     private var smoothedNorm = 0f
     private var wasAtFullLock = false
+    private var lastSensorTimestampNs = 0L
 
     val sensorName: String
         get() = activeSensor?.name ?: "None"
@@ -49,6 +51,7 @@ class SteerSensorManager(
         hasContinuousAngle = false
         smoothedNorm = stateHolder.steerNormalized
         wasAtFullLock = false
+        lastSensorTimestampNs = 0L
 
         // 5,000 us (200 Hz max allowed without HIGH_SAMPLING_RATE_SENSORS) gives ultra-smooth motion
         return sensorManager.registerListener(this, chosen, 5_000)
@@ -122,19 +125,29 @@ class SteerSensorManager(
         stateHolder.lastRawAngleDeg = continuousRawDeg
         val targetNorm = SteerMath.mapAngleToNormalized(continuousRawDeg, settings)
 
+        val dtSec = if (lastSensorTimestampNs == 0L || event.timestamp <= lastSensorTimestampNs) {
+            0.005f
+        } else {
+            ((event.timestamp - lastSensorTimestampNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        }
+        lastSensorTimestampNs = event.timestamp
+
         val baseSmooth = settings.smoothingAlpha.coerceIn(0f, 0.85f)
         val effectiveSmooth = if (settings.velocityAdaptiveSmoothing && baseSmooth > 0.01f) {
-            // Fast movements reduce smoothing to near-zero for crisp counter-steering; slow movements keep smooth stability
+            // Fast movements reduce smoothing for crisp counter-steering; slow movements stay uniform
             val delta = abs(targetNorm - smoothedNorm)
             (baseSmooth * (1f - (delta * 5f).coerceIn(0f, 0.85f))).coerceIn(0f, 0.85f)
         } else {
             baseSmooth
         }
 
+        // Normalize per-sample smoothing to a 200 Hz baseline so variable sensor rates stay linear
         smoothedNorm = if (effectiveSmooth <= 0.005f) {
             targetNorm
         } else {
-            smoothedNorm * effectiveSmooth + targetNorm * (1f - effectiveSmooth)
+            val steps = (dtSec * 200f).coerceIn(0.25f, 4.0f)
+            val timeCorrectedRetention = effectiveSmooth.toDouble().pow(steps.toDouble()).toFloat()
+            smoothedNorm * timeCorrectedRetention + targetNorm * (1f - timeCorrectedRetention)
         }
 
         val atFullLock = abs(smoothedNorm) >= 0.992f

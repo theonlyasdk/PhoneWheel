@@ -25,62 +25,86 @@ class HapticController(context: Context) {
     @Volatile
     var settings: AppSettings = AppSettings()
 
-    fun triggerButtonPress() = trigger(settings.hapticType, 1.0f)
+    fun triggerButtonPress() = trigger(settings.hapticType, settings.hapticStrength, 1.0f)
 
     fun triggerButtonRelease() {
         if (settings.hapticOnRelease) {
-            trigger(HapticType.TICK, 0.55f)
+            trigger(HapticType.TICK, settings.hapticStrength, 0.55f)
         }
     }
 
-    fun triggerSoftLockBump() = trigger(HapticType.HEAVY, 0.9f)
+    fun triggerSoftLockBump() = trigger(HapticType.HEAVY, settings.hapticStrength, 0.9f)
 
-    fun triggerUiTap() = trigger(HapticType.TICK, 0.7f)
+    fun triggerUiTap() = trigger(HapticType.TICK, settings.hapticStrength, 0.7f)
 
-    fun triggerTest(type: HapticType = settings.hapticType) = trigger(type, 1.0f)
+    fun triggerTest(type: HapticType = settings.hapticType) =
+        trigger(type, settings.hapticStrength, 1.0f)
+
+    fun previewStrength(strength: HapticStrength) {
+        if (strength == HapticStrength.OFF) return
+        trigger(settings.hapticType, strength, 1.0f)
+    }
+
+    fun previewType(type: HapticType) {
+        val effectiveStrength = if (settings.hapticStrength == HapticStrength.OFF) {
+            HapticStrength.MEDIUM
+        } else {
+            settings.hapticStrength
+        }
+        trigger(type, effectiveStrength, 1.0f)
+    }
+
+    fun previewRelease() {
+        val effectiveStrength = if (settings.hapticStrength == HapticStrength.OFF) {
+            HapticStrength.MEDIUM
+        } else {
+            settings.hapticStrength
+        }
+        trigger(HapticType.TICK, effectiveStrength, 0.55f)
+    }
 
     @Suppress("DEPRECATION")
-    private fun trigger(type: HapticType, scaleFactor: Float) {
+    private fun trigger(type: HapticType, strength: HapticStrength, scaleFactor: Float) {
         val vib = vibrator ?: return
         if (!vib.hasVibrator()) return
-        val strength = settings.hapticStrength
         if (strength == HapticStrength.OFF) return
 
-        val intensity = (strength.scale * scaleFactor).coerceIn(0.1f, 1.0f)
+        val intensity = (strength.scale * scaleFactor).coerceIn(0.15f, 1.0f)
+        val hasAmp = vib.hasAmplitudeControl()
         val amplitude = (intensity * 255f).roundToInt().coerceIn(1, 255)
+
+        // Scale duration alongside amplitude so Light, Medium, and Strong remain distinct
+        // even on Android motors that report hasAmplitudeControl() == false.
+        val durationScale = 0.55f + 0.70f * intensity
 
         try {
             val effect = when (type) {
                 HapticType.TICK -> {
-                    if (vib.hasAmplitudeControl()) {
-                        VibrationEffect.createOneShot((10L + (10L * intensity).toLong()), amplitude)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                    } else {
-                        VibrationEffect.createOneShot(14L, VibrationEffect.DEFAULT_AMPLITUDE)
-                    }
+                    val ms = (13f * durationScale).roundToInt().toLong().coerceIn(8L, 22L)
+                    VibrationEffect.createOneShot(
+                        ms,
+                        if (hasAmp) amplitude else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
                 }
                 HapticType.CLICK -> {
-                    if (vib.hasAmplitudeControl()) {
-                        VibrationEffect.createOneShot((18L + (14L * intensity).toLong()), amplitude)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-                    } else {
-                        VibrationEffect.createOneShot(22L, VibrationEffect.DEFAULT_AMPLITUDE)
-                    }
+                    val ms = (24f * durationScale).roundToInt().toLong().coerceIn(14L, 38L)
+                    VibrationEffect.createOneShot(
+                        ms,
+                        if (hasAmp) amplitude else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
                 }
                 HapticType.HEAVY -> {
-                    if (vib.hasAmplitudeControl()) {
-                        VibrationEffect.createOneShot((28L + (22L * intensity).toLong()), amplitude)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-                    } else {
-                        VibrationEffect.createOneShot(36L, VibrationEffect.DEFAULT_AMPLITUDE)
-                    }
+                    val ms = (42f * durationScale).roundToInt().toLong().coerceIn(24L, 62L)
+                    VibrationEffect.createOneShot(
+                        ms,
+                        if (hasAmp) amplitude else VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
                 }
                 HapticType.DOUBLE -> {
-                    val amp = if (vib.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
-                    val timings = longArrayOf(0L, 18L, 38L, 22L)
+                    val amp = if (hasAmp) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
+                    val p1 = (17f * durationScale).roundToInt().toLong().coerceIn(10L, 28L)
+                    val p2 = (22f * durationScale).roundToInt().toLong().coerceIn(12L, 34L)
+                    val timings = longArrayOf(0L, p1, 42L, p2)
                     val amps = intArrayOf(0, amp, 0, amp)
                     VibrationEffect.createWaveform(timings, amps, -1)
                 }

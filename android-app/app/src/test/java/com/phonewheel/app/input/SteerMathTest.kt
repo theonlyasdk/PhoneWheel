@@ -102,4 +102,23 @@ class SteerMathTest {
         )
         assertEquals(0f, snapped, 1e-6f)
     }
+
+    @Test
+    fun stepWheelVisualTracksCenterSmoothlyAndEasesResets() {
+        var state = WheelVisualState(liveNorm = -0.12f, displayNorm = -0.12f, lastResetEpoch = 1L)
+
+        // Sweeping steadily through center (-10 deg -> +10 deg normalized region) has monotonic steps
+        val targets = listOf(-0.08f, -0.04f, -0.01f, 0.0f, 0.01f, 0.04f, 0.08f)
+        var prev = state.displayNorm
+        for (target in targets) {
+            state = SteerMath.stepWheelVisual(state, targetNorm = target, resetEpoch = 1L, dtSeconds = 0.016f)
+            assertTrue("Expected smooth positive progress past $prev -> ${state.displayNorm}", state.displayNorm > prev)
+            assertEquals(0f, state.resetOffset, 1e-5f)
+            prev = state.displayNorm
+        }
+
+        // Bumping resetEpoch captures offset cleanly without snapping back to 0 in one frame
+        state = SteerMath.stepWheelVisual(state, targetNorm = 0f, resetEpoch = 2L, dtSeconds = 0.016f)
+        assertTrue(state.displayNorm > 0.02f && state.resetOffset > 0.02f)
+    }
 }

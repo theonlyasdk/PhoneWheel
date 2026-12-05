@@ -51,6 +51,7 @@ import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.DriveAction
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerSettings
+import com.phonewheel.app.input.WheelVisualState
 import com.phonewheel.app.protocol.WheelPacket
 import com.phonewheel.app.state.WheelStateHolder
 import kotlinx.coroutines.delay
@@ -100,9 +101,7 @@ fun DriveScreen(
     LaunchedEffect(stateHolder) {
         var lastTextUpdateNs = 0L
         var prevFrameNs = 0L
-        var prevTargetNorm = 0f
-        var seenResetEpoch = stateHolder.steerResetEpoch.get()
-        var isWheelResetEasing = false
+        var wheelVisual = WheelVisualState(lastResetEpoch = stateHolder.steerResetEpoch.get())
 
         while (true) {
             withFrameNanos { frameNs ->
@@ -113,33 +112,13 @@ fun DriveScreen(
                 }
                 prevFrameNs = frameNs
 
-                val targetNorm = stateHolder.steerNormalized
-                val steerDelta = kotlin.math.abs(targetNorm - prevTargetNorm)
-                val resetEpoch = stateHolder.steerResetEpoch.get()
-                if (resetEpoch != seenResetEpoch) {
-                    seenResetEpoch = resetEpoch
-                    isWheelResetEasing = true
-                }
-                if (isWheelResetEasing && steerDelta > 0.012f && kotlin.math.abs(targetNorm) > 0.03f) {
-                    isWheelResetEasing = false
-                }
-                val isActivelySteering = !isWheelResetEasing && steerDelta > 0.0008f
-                val shouldHoldRaw = !isWheelResetEasing && kotlin.math.abs(targetNorm) >= 0.02f
-                uiSteerNorm = if (isActivelySteering || shouldHoldRaw) {
-                    targetNorm
-                } else {
-                    SteerMath.lerpWhenInactive(
-                        current = uiSteerNorm,
-                        target = targetNorm,
-                        isActiveInput = false,
-                        dtSeconds = dtSec,
-                        speed = 10f,
-                        snapEpsilon = 0.0015f,
-                    ).also { next ->
-                        if (next == targetNorm) isWheelResetEasing = false
-                    }
-                }
-                prevTargetNorm = targetNorm
+                wheelVisual = SteerMath.stepWheelVisual(
+                    state = wheelVisual,
+                    targetNorm = stateHolder.steerNormalized,
+                    resetEpoch = stateHolder.steerResetEpoch.get(),
+                    dtSeconds = dtSec,
+                )
+                uiSteerNorm = wheelVisual.displayNorm
 
                 uiGasFrac = SteerMath.lerpWhenInactive(
                     current = uiGasFrac,
