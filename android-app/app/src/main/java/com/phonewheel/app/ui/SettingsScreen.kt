@@ -969,7 +969,7 @@ fun SettingsScreen(
                             context.packageManager.getPackageInfo(context.packageName, 0)
                         }.getOrNull()
                     }
-                    val versionLabel = pkgInfo?.versionName ?: "1.2.0"
+                    val versionLabel = pkgInfo?.versionName ?: "1.2.1"
                     val openUrl: (String) -> Unit = { url ->
                         haptics.triggerUiTap()
                         try {
