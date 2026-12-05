@@ -1,0 +1,127 @@
+package com.phonewheel.app.data
+
+import android.content.Context
+import androidx.core.content.edit
+import com.phonewheel.app.input.AppSettings
+import com.phonewheel.app.input.HapticStrength
+import com.phonewheel.app.input.HapticType
+import com.phonewheel.app.input.PedalWidthMode
+import com.phonewheel.app.input.SteerPosture
+import com.phonewheel.app.input.SteerSettings
+import com.phonewheel.app.input.WheelStyle
+
+data class ConnectionConfig(
+    val host: String = "",
+    val port: Int = 5555,
+    val pairingCode: String = "",
+    val setupDone: Boolean = false,
+)
+
+class WheelPreferences(context: Context) {
+    private val prefs = context.getSharedPreferences("phone_wheel_prefs", Context.MODE_PRIVATE)
+
+    fun loadConnection(): ConnectionConfig {
+        return ConnectionConfig(
+            host = prefs.getString("host", "") ?: "",
+            port = prefs.getInt("port", 5555),
+            pairingCode = prefs.getString("code", "") ?: "",
+            setupDone = prefs.getBoolean("setup_done", false),
+        )
+    }
+
+    fun saveConnection(config: ConnectionConfig) {
+        prefs.edit {
+            putString("host", config.host.trim())
+            putInt("port", config.port)
+            putString("code", config.pairingCode.trim())
+            putBoolean("setup_done", config.setupDone)
+        }
+    }
+
+    fun loadSteerSettings(): SteerSettings {
+        val postureName = prefs.getString("posture", SteerPosture.WHEEL.name) ?: SteerPosture.WHEEL.name
+        val posture = SteerPosture.entries.firstOrNull { it.name == postureName } ?: SteerPosture.WHEEL
+        val centerOffset = if (prefs.getBoolean("calib_v2", false)) {
+            prefs.getFloat("center_deg", 0f)
+        } else {
+            prefs.edit {
+                putBoolean("calib_v2", true)
+                putFloat("center_deg", 0f)
+            }
+            0f
+        }
+        return SteerSettings(
+            posture = posture,
+            lockToLockDeg = prefs.getFloat("lock_deg", 180f),
+            deadzoneDeg = prefs.getFloat("deadzone_deg", 1.5f),
+            curveExponent = prefs.getFloat("curve", 1.0f),
+            smoothingAlpha = prefs.getFloat("smoothing", 0.15f),
+            velocityAdaptiveSmoothing = prefs.getBoolean("vel_smooth", true),
+            invert = prefs.getBoolean("invert", false),
+            flipLandscape = prefs.getBoolean("flip_landscape", false),
+            centerOffsetDeg = centerOffset,
+            fullLockHapticBump = prefs.getBoolean("lock_bump", true),
+        )
+    }
+
+    fun saveSteerSettings(s: SteerSettings) {
+        prefs.edit {
+            putBoolean("calib_v2", true)
+            putString("posture", s.posture.name)
+            putFloat("lock_deg", s.lockToLockDeg)
+            putFloat("deadzone_deg", s.deadzoneDeg)
+            putFloat("curve", s.curveExponent)
+            putFloat("smoothing", s.smoothingAlpha)
+            putBoolean("vel_smooth", s.velocityAdaptiveSmoothing)
+            putBoolean("invert", s.invert)
+            putBoolean("flip_landscape", s.flipLandscape)
+            putFloat("center_deg", s.centerOffsetDeg)
+            putBoolean("lock_bump", s.fullLockHapticBump)
+        }
+    }
+
+    fun loadAppSettings(): AppSettings {
+        val strengthName = prefs.getString("hap_strength", HapticStrength.MEDIUM.name)
+        val typeName = prefs.getString("hap_type", HapticType.CLICK.name)
+        val widthName = prefs.getString("pedal_width", PedalWidthMode.STANDARD.name)
+        val styleName = prefs.getString("wheel_style", WheelStyle.SPORT.name)
+
+        return AppSettings(
+            hapticStrength = HapticStrength.entries.firstOrNull { it.name == strengthName }
+                ?: HapticStrength.MEDIUM,
+            hapticType = HapticType.entries.firstOrNull { it.name == typeName } ?: HapticType.CLICK,
+            hapticOnRelease = prefs.getBoolean("hap_release", false),
+            pedalCurveExponent = prefs.getFloat("pedal_curve", 1.0f),
+            maxGasPercent = prefs.getInt("max_gas_pct", 100),
+            swapPedals = prefs.getBoolean("swap_pedals", false),
+            autoClutchOnShift = prefs.getBoolean("auto_clutch", false),
+            exitHoldConfirm = prefs.getBoolean("exit_hold", true),
+            wheelStyle = WheelStyle.entries.firstOrNull { it.name == styleName } ?: WheelStyle.SPORT,
+            showTelemetryBar = prefs.getBoolean("show_telemetry", true),
+            showDegreeReadout = prefs.getBoolean("show_deg", true),
+            pedalWidth = PedalWidthMode.entries.firstOrNull { it.name == widthName }
+                ?: PedalWidthMode.STANDARD,
+            sendRateHz = prefs.getInt("send_hz", 100),
+            volumeKeyRecenter = prefs.getBoolean("vol_recenter", true),
+        )
+    }
+
+    fun saveAppSettings(a: AppSettings) {
+        prefs.edit {
+            putString("hap_strength", a.hapticStrength.name)
+            putString("hap_type", a.hapticType.name)
+            putBoolean("hap_release", a.hapticOnRelease)
+            putFloat("pedal_curve", a.pedalCurveExponent)
+            putInt("max_gas_pct", a.maxGasPercent)
+            putBoolean("swap_pedals", a.swapPedals)
+            putBoolean("auto_clutch", a.autoClutchOnShift)
+            putBoolean("exit_hold", a.exitHoldConfirm)
+            putString("wheel_style", a.wheelStyle.name)
+            putBoolean("show_telemetry", a.showTelemetryBar)
+            putBoolean("show_deg", a.showDegreeReadout)
+            putString("pedal_width", a.pedalWidth.name)
+            putInt("send_hz", a.sendRateHz)
+            putBoolean("vol_recenter", a.volumeKeyRecenter)
+        }
+    }
+}

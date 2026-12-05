@@ -1,0 +1,17 @@
+# Android / Gradle
+android-app/.gradle/
+android-app/.idea/
+android-app/local.properties
+android-app/keystore.properties
+android-app/*.jks
+android-app/*.keystore
+android-app/app/build/
+android-app/build/
+
+# Python / PyInstaller
+pc-receiver/__pycache__/
+pc-receiver/*/__pycache__/
+pc-receiver/.pytest_cache/
+pc-receiver/build/
+pc-receiver/dist/
+pc-receiver/*.spec

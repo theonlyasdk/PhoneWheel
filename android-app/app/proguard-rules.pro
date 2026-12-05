@@ -1,0 +1,3 @@
+-keepattributes Signature,*Annotation*
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**

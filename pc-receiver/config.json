@@ -1,0 +1,17 @@
+{
+  "port": 5555,
+  "backend": "x360",
+  "failsafe_ms": 300,
+  "pairing_code": "",
+  "x360_button_map": {
+    "handbrake": "XUSB_GAMEPAD_B",
+    "horn": "XUSB_GAMEPAD_LEFT_THUMB",
+    "engine": "XUSB_GAMEPAD_X",
+    "exit_car": "XUSB_GAMEPAD_Y",
+    "clutch": "XUSB_GAMEPAD_RIGHT_SHOULDER",
+    "handbrake_lock": "XUSB_GAMEPAD_LEFT_SHOULDER",
+    "lights": "XUSB_GAMEPAD_DPAD_LEFT",
+    "camera": "XUSB_GAMEPAD_BACK",
+    "menu": "XUSB_GAMEPAD_START"
+  }
+}

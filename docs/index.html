@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phone Wheel — Android Steering Wheel &amp; Xbox 360 Controller for PC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #121216;
+      --tonal: #1c1c22;
+      --accent: #3b82f6;
+      --accent-tint: rgba(59, 130, 246, 0.16);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --border: #262630;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    header {
+      padding: 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 8px 12px;
+      border-radius: 10px;
+      transition: background 180ms ease-out, color 180ms ease-out;
+    }
+    .nav-link:hover {
+      background: var(--tonal);
+      color: var(--text);
+    }
+    .hero {
+      padding: 56px 0 48px;
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 40px;
+      align-items: center;
+    }
+    h1 {
+      font-size: clamp(32px, 4.5vw, 46px);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      margin-bottom: 16px;
+    }
+    .lead {
+      font-size: 16px;
+      color: var(--muted);
+      max-width: 60ch;
+      margin-bottom: 28px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 180ms ease-out;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-tonal {
+      background: var(--accent-tint);
+      color: var(--accent);
+    }
+    .btn-tonal:hover { background: rgba(59, 130, 246, 0.25); }
+    .hero-shot {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .hero-shot img {
+      width: 100%;
+      display: block;
+      border-radius: 10px;
+    }
+    section {
+      padding: 48px 0;
+    }
+    h2 {
+      font-size: 24px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 28px;
+      max-width: 64ch;
+    }
+    .conjoined-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .conjoined-item {
+      background: var(--surface);
+      padding: 18px 20px;
+      border-radius: 4px;
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .conjoined-item:first-child { border-top-left-radius: 14px; border-top-right-radius: 14px; }
+    .conjoined-item:last-child { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
+    .icon-box {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent-tint);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .conjoined-item h3 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .conjoined-item p {
+      font-size: 14px;
+      color: var(--muted);
+      max-width: 68ch;
+    }
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .shot-card {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .shot-card img {
+      width: 100%;
+      border-radius: 10px;
+      display: block;
+      margin-bottom: 10px;
+    }
+    .shot-caption {
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 12px 16px;
+      text-align: left;
+      font-size: 14px;
+    }
+    th {
+      background: var(--tonal);
+      font-weight: 600;
+    }
+    td:last-child {
+      color: var(--muted);
+    }
+    footer {
+      padding: 36px 0 48px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    footer a {
+      color: var(--text);
+      text-decoration: none;
+    }
+    @media (max-width: 820px) {
+      .hero { grid-template-columns: 1fr; padding-top: 28px; }
+      .gallery { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="#">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" />
+          <line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" />
+          <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5" />
+        </svg>
+        Phone Wheel
+      </a>
+      <nav>
+        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#screenshots">Screenshots</a>
+        <a class="nav-link" href="#setup">Setup</a>
+        <a class="nav-link" href="https://github.com/theonlyasdk/PhoneWheel">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div>
+        <h1>Android Steering Wheel &amp; Xbox 360 Controller for PC</h1>
+        <p class="lead">
+          Zero ads, zero tracking, sub-10 ms Wi-Fi UDP streaming. Built for Car Parking Multiplayer 2 with instant switching to full Xbox 360 Gamepad Mode for any PC game.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/theonlyasdk/PhoneWheel/releases/latest">
+            Download Release
+          </a>
+          <a class="btn btn-tonal" href="https://github.com/theonlyasdk/PhoneWheel">
+            View Source
+          </a>
+        </div>
+      </div>
+      <div class="hero-shot">
+        <img src="assets/android-drive.png" alt="Phone Wheel Android driving screen with continuous sport wheel and analog pedals" />
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Designed for driving and general gaming</h2>
+      <p class="sub">Direct sensor-to-UDP streaming without UI recomposition overhead, paired with a Windows ViGEmBus receiver.</p>
+      <div class="conjoined-list">
+        <div class="conjoined-item">
+          <div class="icon-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" /></svg>
+          </div>
+          <div>
+            <h3>Continuous Multi-Turn Steering</h3>
+            <p>Samples gravity/rotation sensors at 200 Hz with continuous angle unwrapping from 40° to 900°, velocity-adaptive smoothing, and soft-lock haptic bumps.</p>
+          </div>
+        </div>
+        <div class="conjoined-item">
+          <div class="icon-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>
+          </div>
+          <div>
+            <h3>Auto-Connect &amp; Quick Pair QR</h3>
+            <p>Discovers your PC receiver automatically on local Wi-Fi or scans the desktop QR code in one tap — plus automatic 300 ms failsafe reset.</p>
+          </div>
+        </div>
+        <div class="conjoined-item">
+          <div class="icon-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1" /><rect width="5" height="5" x="16" y="3" rx="1" /><rect width="5" height="5" x="3" y="16" rx="1" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /></svg>
+          </div>
+          <div>
+            <h3>Full Xbox 360 Gamepad Mode</h3>
+            <p>Toggle between Driving Wheel Mode and standard Xbox 360 layout with dual analog thumbsticks, triggers, bumpers, D-pad, ABXY, and optional gyro left stick.</p>
+          </div>
+        </div>
+        <div class="conjoined-item">
+          <div class="icon-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" /></svg>
+          </div>
+          <div>
+            <h3>One-Click Windows Setup</h3>
+            <p>Standalone desktop executable includes live steering/pedal visualization, editable CPM 2 bindings, ViGEmBus 1.22.0 installer, and firewall setup.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Screenshots</h2>
+      <p class="sub">Consistent dark zinc interface across Android and Windows desktop.</p>
+      <div class="gallery">
+        <div class="shot-card">
+          <img src="assets/desktop-monitor.png" alt="Windows receiver Monitor tab with live wheel, pedals, and Quick Pair QR code" />
+          <div class="shot-caption">Windows Receiver — Monitor, live telemetry &amp; Quick Pair QR</div>
+        </div>
+        <div class="shot-card">
+          <img src="assets/desktop-fixes.png" alt="Windows receiver Setup and Fixes tab with ViGEmBus and Firewall helpers" />
+          <div class="shot-caption">Windows Receiver — Setup, ViGEmBus installer &amp; Firewall tools</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="setup">
+      <h2>5-Minute Setup</h2>
+      <p class="sub">Install once and drive with zero manual configuration.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Step</th>
+            <th>Action</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>Run Windows Receiver</td>
+            <td>Launch <strong>PhoneWheelReceiver.exe</strong> from Releases</td>
+          </tr>
+          <tr>
+            <td>2</td>
+            <td>Install ViGEmBus &amp; Firewall</td>
+            <td>Click <strong>Install ViGEmBus 1.22.0</strong> and <strong>Allow Firewall (UDP)</strong> if enabled</td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td>Install Android APK</td>
+            <td>Install <strong>PhoneWheel-v1.0.0.apk</strong> and grant Local Network permission</td>
+          </tr>
+          <tr>
+            <td>4</td>
+            <td>Auto-Pair or Scan QR</td>
+            <td>Wait for auto-connect or scan the desktop QR code, then test in <code>joy.cpl</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>Phone Wheel — Open source personal controller</span>
+      <span><a href="https://github.com/theonlyasdk/PhoneWheel">github.com/theonlyasdk/PhoneWheel</a></span>
+    </footer>
+  </div>
+</body>
+</html>
