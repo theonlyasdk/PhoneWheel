@@ -20,6 +20,7 @@ PACKET_STRUCT_GAMEPAD = struct.Struct("<2sBBIhhhhBBHI")
 
 FLAG_PING = 0x01
 FLAG_NEUTRAL = 0x02
+FLAG_MANUAL_GEAR = 0x04
 FLAG_WHEEL_STYLE_SHIFT = 4
 FLAG_WHEEL_STYLE_MASK = 0x30
 _WHEEL_STYLE_BY_CODE = {0: "vector", 1: "realistic", 2: "simple"}
@@ -69,6 +70,7 @@ class WheelPacket:
     ly: int = 0
     rx: int = 0
     ry: int = 0
+    reserved: int = 0
 
     @property
     def is_ping(self) -> bool:
@@ -81,6 +83,15 @@ class WheelPacket:
     @property
     def is_gamepad_mode(self) -> bool:
         return self.version == VERSION_GAMEPAD
+
+    @property
+    def is_manual_gear(self) -> bool:
+        return self.version == VERSION_DRIVE and bool(self.flags & FLAG_MANUAL_GEAR)
+
+    @property
+    def manual_gear_count(self) -> int:
+        cnt = self.reserved & 0x0F
+        return cnt if 4 <= cnt <= 8 else 6
 
     @property
     def wheel_style(self) -> str:
@@ -103,6 +114,7 @@ def encode_packet(
     shift: int,
     token: int,
     flags: int = 0,
+    reserved: int = 0,
 ) -> bytes:
     """Pack a v1 Driving packet into 20 little-endian bytes."""
     clamped_steer = max(-32768, min(32767, steer))
@@ -119,7 +131,7 @@ def encode_packet(
         clamped_brake,
         buttons & 0xFFFF,
         clamped_shift,
-        0,
+        reserved & 0xFF,
         token & 0xFFFFFFFF,
     )
 
@@ -171,6 +183,7 @@ def decode_packet(data: bytes) -> WheelPacket | None:
             shift=shift,
             token=token,
             version=VERSION_DRIVE,
+            reserved=_reserved,
         )
 
     if len(data) == PACKET_SIZE_GAMEPAD:

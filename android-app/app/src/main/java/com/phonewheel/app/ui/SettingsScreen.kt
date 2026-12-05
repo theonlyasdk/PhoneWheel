@@ -61,8 +61,10 @@ import com.phonewheel.app.input.AppSettings
 import com.phonewheel.app.input.ControlSlotId
 import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.DriveAction
+import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
+import com.phonewheel.app.input.ManualGearCount
 import com.phonewheel.app.input.PedalWidthMode
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerPosture
@@ -82,7 +84,7 @@ private enum class SettingsTab(
     val icon: CarIconType,
 ) {
     STEERING("Steering", CarIconType.STEERING),
-    PEDALS("Pedals & Assists", CarIconType.PEDALS),
+    PEDALS("Pedals & Gears", CarIconType.PEDALS),
     LAYOUT("Layout & Mapping", CarIconType.LAYOUT),
     HAPTICS("Haptics", CarIconType.HAPTICS),
     DISPLAY("Display & UI", CarIconType.DISPLAY),
@@ -386,12 +388,83 @@ fun SettingsScreen(
                         )
                     }
 
+                    SectionLabel("Gearbox & transmission")
+                    ConjoinedGroup {
+                        ConjoinedRadioItem(
+                            position = ConjoinedPosition.FIRST,
+                            title = "DCT / Sequential",
+                            subtitle = "Tap Shift + and Shift - paddles for automatic & dual-clutch shifting",
+                            selected = appSettings.gearboxMode == GearboxMode.DCT,
+                            haptics = haptics,
+                            onClick = { onUpdateAppSettings(appSettings.copy(gearboxMode = GearboxMode.DCT)) },
+                        )
+                        ConjoinedRadioItem(
+                            position = if (appSettings.gearboxMode == GearboxMode.MANUAL) ConjoinedPosition.MIDDLE else ConjoinedPosition.LAST,
+                            title = "Manual (H-Shifter)",
+                            subtitle = "Gated H-pattern gear lever with rail detents and synchro lock haptics",
+                            selected = appSettings.gearboxMode == GearboxMode.MANUAL,
+                            haptics = haptics,
+                            onClick = { onUpdateAppSettings(appSettings.copy(gearboxMode = GearboxMode.MANUAL)) },
+                        )
+                        if (appSettings.gearboxMode == GearboxMode.MANUAL) {
+                            ConjoinedItem(position = ConjoinedPosition.LAST) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Manual gear setup",
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp,
+                                        )
+                                        Text(
+                                            text = appSettings.manualGearCount.label,
+                                            color = WheelPalette.Accent,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ManualGearCount.entries.forEach { count ->
+                                            val chosen = appSettings.manualGearCount == count
+                                            Surface(
+                                                onClick = {
+                                                    haptics.triggerShiftGateEngage(isReverse = false)
+                                                    onUpdateAppSettings(appSettings.copy(manualGearCount = count))
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (chosen) WheelPalette.Accent else WheelPalette.SurfaceTonal,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(40.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = "${count.forwardGears}-Spd",
+                                                        color = if (chosen) Color.White else WheelPalette.TextPrimary,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 12.sp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     SectionLabel("Driving assists")
                     ConjoinedGroup {
                         ConjoinedSwitchItem(
                             position = ConjoinedPosition.FIRST,
                             title = "Auto-clutch on gear shift",
-                            subtitle = "Automatically pulse clutch when tapping Shift + or Shift -",
+                            subtitle = "Automatically pulse clutch when shifting in DCT or Manual mode",
                             checked = appSettings.autoClutchOnShift,
                             haptics = haptics,
                             onCheckedChange = {
@@ -969,7 +1042,7 @@ fun SettingsScreen(
                             context.packageManager.getPackageInfo(context.packageName, 0)
                         }.getOrNull()
                     }
-                    val versionLabel = pkgInfo?.versionName ?: "1.2.1"
+                    val versionLabel = pkgInfo?.versionName ?: "1.2.2"
                     val openUrl: (String) -> Unit = { url ->
                         haptics.triggerUiTap()
                         try {

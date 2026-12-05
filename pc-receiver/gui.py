@@ -428,6 +428,14 @@ class PhoneWheelGui:
             font=self._font(14, "bold"),
         )
         self.deg_lbl.pack(pady=(2, 0))
+        self.gear_lbl = tk.Label(
+            wheel_col,
+            text="DCT · N",
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(10, "bold"),
+        )
+        self.gear_lbl.pack(pady=(2, 0))
 
         self.gas_canvas, self.gas_pct_lbl, gas_wrap = self._build_pedal_meter(
             bars_row, "Gas", "#13241E", "#10B981"
@@ -639,6 +647,70 @@ class PhoneWheelGui:
         grid_frame.grid_columnconfigure(0, weight=1)
         grid_frame.grid_columnconfigure(1, weight=2)
         grid_frame.grid_columnconfigure(2, weight=2)
+
+        manual_card = RoundedCard(page, SURFACE, BG, radius=16, padx=14, pady=12)
+        manual_card.pack(fill="x", pady=(10, 0))
+        m_inner = manual_card.inner
+
+        m_hdr = tk.Frame(m_inner, bg=SURFACE)
+        m_hdr.pack(fill="x", pady=(0, 8))
+        tk.Label(
+            m_hdr,
+            text="Manual H-Shifter Output",
+            bg=SURFACE,
+            fg=TEXT_PRIMARY,
+            font=self._font(11, "bold"),
+        ).pack(side="left")
+
+        sync_btn = RoundedButton(
+            m_hdr,
+            text="Sync N",
+            command=self.worker.resync_manual_neutral,
+            bg_color=ACCENT_TINT,
+            fg_color=ACCENT,
+            outer_bg=SURFACE,
+            hover_bg="#1F3454",
+            font=self._font(9, "bold"),
+            radius=8,
+            height=28,
+        )
+        sync_btn.configure(width=78)
+        sync_btn.pack(side="right")
+
+        mode_row = tk.Frame(m_inner, bg=SURFACE)
+        mode_row.pack(fill="x", pady=(0, 6))
+        self._manual_mode_btns: dict[str, RoundedButton] = {}
+        mode_defs = [
+            ("seq_pulse", "Xbox RS Shift Sync"),
+            ("keys_hold", "Key Hold (H-Gate)"),
+            ("keys_tap", "Direct Key Tap"),
+        ]
+        for idx, (m_key, m_label) in enumerate(mode_defs):
+            btn = RoundedButton(
+                mode_row,
+                text=m_label,
+                command=lambda k=m_key: self._select_manual_mode(k),
+                bg_color=TONAL,
+                fg_color=TEXT_PRIMARY,
+                outer_bg=SURFACE,
+                hover_bg=PRESSED_BG,
+                font=self._font(9, "bold"),
+                radius=8,
+                height=32,
+            )
+            btn.pack(side="left", fill="x", expand=True, padx=(0 if idx == 0 else 4, 0 if idx == 2 else 4))
+            self._manual_mode_btns[m_key] = btn
+
+        self._refresh_manual_mode_buttons()
+
+        tk.Label(
+            m_inner,
+            text="Uses virtual RS Up/Down pulses for CPM 2 / controllers, or hardware-scan keys (R, 1–8) for sim games.",
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            anchor="w",
+        ).pack(fill="x")
         return page
 
     def _build_fixes_page(self) -> tk.Frame:
@@ -983,6 +1055,20 @@ class PhoneWheelGui:
             ACCENT_HOVER if current == "ds4" else PRESSED_BG,
         )
 
+    def _select_manual_mode(self, mode: str) -> None:
+        self.worker.set_manual_output_mode(mode)
+        self._refresh_manual_mode_buttons()
+
+    def _refresh_manual_mode_buttons(self) -> None:
+        current = self.worker.gear_translator.output_mode
+        for k, btn in self._manual_mode_btns.items():
+            active = k == current
+            btn.configure_style(
+                ACCENT if active else TONAL,
+                "#FFFFFF" if active else TEXT_SECONDARY,
+                ACCENT_HOVER if active else PRESSED_BG,
+            )
+
     def _draw_wheel(self, angle_deg: float) -> None:
         c = self.wheel_canvas
         c.delete("all")
@@ -1133,10 +1219,19 @@ class PhoneWheelGui:
             lx_pct = round((snap.lx / 32767.0 if snap.lx >= 0 else snap.lx / 32768.0) * 100)
             ly_pct = round((snap.ly / 32767.0 if snap.ly >= 0 else snap.ly / 32768.0) * 100)
             self.deg_lbl.configure(text=f"LX {lx_pct:+d}%  LY {ly_pct:+d}%")
+            self.gear_lbl.configure(text="Gamepad Mode", fg=TEXT_SECONDARY)
         else:
             self.deg_lbl.configure(
                 text=f"+{rounded_deg}°" if rounded_deg > 0 else f"{rounded_deg}°"
             )
+            if snap.manual_gear_mode:
+                g_str = "R" if snap.manual_gear == -1 else ("N" if snap.manual_gear == 0 else str(snap.manual_gear))
+                g_col = "#F59E0B" if snap.manual_gear == -1 else (ACCENT if snap.manual_gear > 0 else TEXT_SECONDARY)
+                self.gear_lbl.configure(text=f"M/T {snap.manual_gear_count}-Spd · {g_str}", fg=g_col)
+            else:
+                s_str = "Shift +" if snap.shift > 0 else ("Shift -" if snap.shift < 0 else "Idle")
+                s_col = ACCENT if snap.shift != 0 else TEXT_SECONDARY
+                self.gear_lbl.configure(text=f"DCT · {s_str}", fg=s_col)
         self._draw_pedal(self.brake_canvas, self.brake_pct_lbl, self._ui_brake_val)
         self._draw_pedal(self.gas_canvas, self.gas_pct_lbl, self._ui_gas_val)
 

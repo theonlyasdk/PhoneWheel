@@ -20,10 +20,10 @@ val InterFontFamily = FontFamily(
 )
 
 object WheelPalette {
-    val Background = Color(0xFF09090B)
-    val Surface = Color(0xFF121216)
-    val SurfaceTonal = Color(0xFF1C1C22)
-    val SurfacePressed = Color(0xFF282830)
+    val Background = Color(0xFF000000)
+    val Surface = Color(0xFF0D0D10)
+    val SurfaceTonal = Color(0xFF18181D)
+    val SurfacePressed = Color(0xFF24242C)
     val Accent = Color(0xFF3B82F6)
     val AccentTint = Color(0x383B82F6)
     val TextPrimary = Color(0xFFF4F4F5)

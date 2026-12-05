@@ -16,6 +16,7 @@ import com.phonewheel.app.input.ControlOffset
 import com.phonewheel.app.input.ControlSlotId
 import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.DriveAction
+import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.net.UdpDiscovery
@@ -120,6 +121,11 @@ object PhoneWheelRuntime {
     }
 
     fun updateAppSettings(updated: AppSettings) {
+        if (updated.gearboxMode == GearboxMode.DCT) {
+            stateHolder.setManualGear(0)
+        } else if (stateHolder.manualGear.get() > updated.manualGearCount.forwardGears) {
+            stateHolder.setManualGear(0)
+        }
         appSettings = updated
         stateHolder.appSettings = updated
         haptics.settings = updated

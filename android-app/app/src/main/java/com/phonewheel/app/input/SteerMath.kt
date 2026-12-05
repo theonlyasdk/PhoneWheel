@@ -39,6 +39,72 @@ enum class WheelStyle(val label: String) {
     MINIMAL("Simple Ring"),
 }
 
+enum class GearboxMode(val label: String) {
+    DCT("DCT / Sequential"),
+    MANUAL("Manual (H-Shifter)"),
+}
+
+enum class ManualGearCount(val forwardGears: Int, val label: String) {
+    FOUR(4, "4-Speed (+ R)"),
+    FIVE(5, "5-Speed (+ R)"),
+    SIX(6, "6-Speed (+ R)"),
+    SEVEN(7, "7-Speed (+ R)"),
+    EIGHT(8, "8-Speed (+ R)"),
+    ;
+
+    val columnCount: Int
+        get() = when (this) {
+            FOUR, FIVE -> 3
+            SIX, SEVEN -> 4
+            EIGHT -> 5
+        }
+
+    fun gateAt(col: Int, isTop: Boolean): Int? = when (this) {
+        FOUR -> when (col) {
+            0 -> if (isTop) 1 else 2
+            1 -> if (isTop) 3 else 4
+            2 -> if (isTop) null else -1
+            else -> null
+        }
+        FIVE -> when (col) {
+            0 -> if (isTop) 1 else 2
+            1 -> if (isTop) 3 else 4
+            2 -> if (isTop) 5 else -1
+            else -> null
+        }
+        SIX -> when (col) {
+            0 -> if (isTop) 1 else 2
+            1 -> if (isTop) 3 else 4
+            2 -> if (isTop) 5 else 6
+            3 -> if (isTop) null else -1
+            else -> null
+        }
+        SEVEN -> when (col) {
+            0 -> if (isTop) 1 else 2
+            1 -> if (isTop) 3 else 4
+            2 -> if (isTop) 5 else 6
+            3 -> if (isTop) 7 else -1
+            else -> null
+        }
+        EIGHT -> when (col) {
+            0 -> if (isTop) 1 else 2
+            1 -> if (isTop) 3 else 4
+            2 -> if (isTop) 5 else 6
+            3 -> if (isTop) 7 else 8
+            4 -> if (isTop) null else -1
+            else -> null
+        }
+    }
+
+    fun positionOf(gear: Int): Pair<Int, Boolean>? {
+        for (c in 0 until columnCount) {
+            if (gateAt(c, true) == gear) return c to true
+            if (gateAt(c, false) == gear) return c to false
+        }
+        return null
+    }
+}
+
 data class WheelVisualState(
     val liveNorm: Float = 0f,
     val resetOffset: Float = 0f,
@@ -74,6 +140,8 @@ data class AppSettings(
     val pedalWidth: PedalWidthMode = PedalWidthMode.STANDARD,
     val sendRateHz: Int = 100,
     val volumeKeyRecenter: Boolean = true,
+    val gearboxMode: GearboxMode = GearboxMode.DCT,
+    val manualGearCount: ManualGearCount = ManualGearCount.SIX,
 )
 
 object SteerMath {

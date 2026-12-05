@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
+import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.protocol.WheelPacket
 import com.phonewheel.app.state.WheelStateHolder
 import java.net.DatagramPacket
@@ -159,8 +160,12 @@ class UdpSenderThread(
                 val seq = seqCounter.getAndIncrement() and 0xFFFFFFFFL
 
                 val isPing = (loopStart - lastPingNanos) >= 1_000_000_000L
-                val styleBits = WheelPacket.wheelStyleFlagBits(stateHolder.appSettings.wheelStyle)
-                val flags = (if (isPing) WheelPacket.FLAG_PING else 0) or styleBits
+                val settings = stateHolder.appSettings
+                val isManualGear = !stateHolder.isGamepadMode && settings.gearboxMode == GearboxMode.MANUAL
+                val styleBits = WheelPacket.wheelStyleFlagBits(settings.wheelStyle)
+                val flags = (if (isPing) WheelPacket.FLAG_PING else 0) or
+                    (if (isManualGear) WheelPacket.FLAG_MANUAL_GEAR else 0) or
+                    styleBits
                 if (isPing) {
                     lastPingNanos = loopStart
                     pingSentNanos[seq] = loopStart
@@ -206,9 +211,11 @@ class UdpSenderThread(
                     val gas = stateHolder.gasUint8.get()
                     val brake = stateHolder.brakeUint8.get()
                     val buttons = stateHolder.readEffectiveDriveButtons(nowMs)
-                    val shift = stateHolder.shiftState.get()
+                    val shift = if (isManualGear) stateHolder.manualGear.get() else stateHolder.shiftState.get()
+                    val reserved = if (isManualGear) settings.manualGearCount.forwardGears else 0
                     stateHash = (steer.toLong() / 40L) xor (gas.toLong() shl 16) xor
-                        (brake.toLong() shl 24) xor (buttons.toLong() shl 32) xor (shift.toLong() shl 48)
+                        (brake.toLong() shl 24) xor (buttons.toLong() shl 32) xor
+                        (shift.toLong() shl 48) xor (reserved.toLong() shl 56)
                     nonZero = abs(steer) > 40 || gas > 0 || brake > 0 || buttons != 0 || shift != 0
 
                     WheelPacket.encodeInto(
@@ -221,6 +228,7 @@ class UdpSenderThread(
                         shift = shift,
                         token = pairingToken,
                         flags = flags,
+                        reserved = reserved,
                     )
                     txPacket.length = WheelPacket.PACKET_SIZE
                 }

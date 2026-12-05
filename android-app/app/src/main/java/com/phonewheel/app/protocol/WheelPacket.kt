@@ -15,6 +15,7 @@ object WheelPacket {
 
     const val FLAG_PING: Int = 0x01
     const val FLAG_NEUTRAL: Int = 0x02
+    const val FLAG_MANUAL_GEAR: Int = 0x04
     const val FLAG_WHEEL_STYLE_SHIFT: Int = 4
     const val FLAG_WHEEL_STYLE_MASK: Int = 0x30
 
@@ -73,6 +74,7 @@ object WheelPacket {
         shift: Int,
         token: Long,
         flags: Int = 0,
+        reserved: Int = 0,
     ) {
         buffer.clear()
         buffer.order(ByteOrder.LITTLE_ENDIAN)
@@ -86,7 +88,7 @@ object WheelPacket {
         buffer.put(brake.coerceIn(0, 255).toByte())
         buffer.putShort((buttons and 0xFFFF).toShort())
         buffer.put(shift.coerceIn(-128, 127).toByte())
-        buffer.put(0.toByte())
+        buffer.put((reserved and 0xFF).toByte())
         buffer.putInt((token and 0xFFFFFFFFL).toInt())
         buffer.flip()
     }
@@ -131,9 +133,10 @@ object WheelPacket {
         shift: Int,
         token: Long,
         flags: Int = 0,
+        reserved: Int = 0,
     ): ByteArray {
         val buf = ByteBuffer.allocate(PACKET_SIZE)
-        encodeInto(buf, seq, steer, gas, brake, buttons, shift, token, flags)
+        encodeInto(buf, seq, steer, gas, brake, buttons, shift, token, flags, reserved)
         return buf.array()
     }
 

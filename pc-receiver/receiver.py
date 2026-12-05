@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,8 +22,24 @@ from gamepad_backend import (
     VirtualGamepadError,
     X360Backend,
     create_backend,
+    send_windows_key,
 )
 from protocol import decode_packet, derive_token, is_newer_seq
+
+DEFAULT_MANUAL_KEY_MAP: dict[str, str] = {
+    "-1": "r",
+    "0": "",
+    "1": "1",
+    "2": "2",
+    "3": "3",
+    "4": "4",
+    "5": "5",
+    "6": "6",
+    "7": "7",
+    "8": "8",
+}
+
+MANUAL_OUTPUT_MODES: tuple[str, ...] = ("seq_pulse", "keys_hold", "keys_tap")
 
 DEFAULT_CONFIG_PATH = (
     Path(sys.executable).with_name("config.json")
@@ -152,6 +169,112 @@ class ReceiverSnapshot:
     rx: int = 0
     ry: int = 0
     wheel_style: str = "vector"
+    manual_gear_mode: bool = False
+    manual_gear: int = 0
+    manual_gear_count: int = 6
+    manual_output_mode: str = "seq_pulse"
+
+
+class ManualGearTranslator:
+    """Translates discrete H-pattern gear states (-1=R, 0=N, 1..8) into PC controller or key outputs."""
+
+    def __init__(
+        self,
+        output_mode: str = "seq_pulse",
+        key_map: dict[str, str] | None = None,
+        key_sender: Any = send_windows_key,
+    ) -> None:
+        self.output_mode = output_mode if output_mode in MANUAL_OUTPUT_MODES else "seq_pulse"
+        self.key_map = dict(DEFAULT_MANUAL_KEY_MAP)
+        if key_map:
+            self.key_map.update({str(k): str(v) for k, v in key_map.items()})
+        self._send_key = key_sender
+
+        self.last_target_gear: int = 0
+        self.synced_gear: int = 0
+        self._pulse_queue: deque[int] = deque()
+        self._active_pulse_dir: int = 0
+        self._phase_until: float = 0.0
+        self._held_key: str = ""
+        self._tap_until: float = 0.0
+
+    def release_all(self) -> None:
+        if self._held_key:
+            self._send_key(self._held_key, False)
+            self._held_key = ""
+        self._pulse_queue.clear()
+        self._active_pulse_dir = 0
+        self._tap_until = 0.0
+
+    def resync_neutral(self) -> None:
+        self.release_all()
+        self.synced_gear = 0
+        self.last_target_gear = 0
+
+    def set_output_mode(self, mode: str) -> None:
+        if mode in MANUAL_OUTPUT_MODES and mode != self.output_mode:
+            self.release_all()
+            self.output_mode = mode
+
+    def update(self, target_gear: int, now: float) -> int:
+        """Update translator for current manual gear and return virtual controller shift (-1/0/+1)."""
+        clamped = max(-1, min(8, int(target_gear)))
+
+        # Finish any pending timed tap key release
+        if self._held_key and self._tap_until > 0.0 and now >= self._tap_until:
+            self._send_key(self._held_key, False)
+            self._held_key = ""
+            self._tap_until = 0.0
+
+        if clamped != self.last_target_gear:
+            prev = self.last_target_gear
+            self.last_target_gear = clamped
+
+            if self.output_mode == "seq_pulse":
+                # Enqueue incremental sequential Shift+ / Shift- steps from current target delta
+                steps = clamped - prev
+                step_dir = 1 if steps > 0 else -1
+                for _ in range(abs(steps)):
+                    self._pulse_queue.append(step_dir)
+                self.synced_gear = clamped
+            elif self.output_mode == "keys_hold":
+                if self._held_key:
+                    self._send_key(self._held_key, False)
+                    self._held_key = ""
+                key = self.key_map.get(str(clamped), "").strip()
+                if key:
+                    if self._send_key(key, True):
+                        self._held_key = key
+                self.synced_gear = clamped
+            elif self.output_mode == "keys_tap":
+                if self._held_key:
+                    self._send_key(self._held_key, False)
+                    self._held_key = ""
+                key = self.key_map.get(str(clamped), "").strip()
+                if key:
+                    if self._send_key(key, True):
+                        self._held_key = key
+                        self._tap_until = now + 0.065
+                self.synced_gear = clamped
+
+        if self.output_mode != "seq_pulse":
+            return 0
+
+        # Run state machine for Xbox/DS4 RS Up/Down pulse queue
+        if self._active_pulse_dir != 0:
+            if now < self._phase_until:
+                return self._active_pulse_dir
+            # Transition from active pulse into mandatory neutral gap so game sees an edge
+            self._active_pulse_dir = 0
+            self._phase_until = now + 0.055
+            return 0
+
+        if self._pulse_queue and now >= self._phase_until:
+            self._active_pulse_dir = self._pulse_queue.popleft()
+            self._phase_until = now + 0.095
+            return self._active_pulse_dir
+
+        return 0
 
 
 class ReceiverSession:
@@ -162,10 +285,12 @@ class ReceiverSession:
         backend: GamepadBackend,
         token: int,
         failsafe_s: float = 0.3,
+        gear_translator: ManualGearTranslator | None = None,
     ) -> None:
         self.backend = backend
         self.token = token
         self.failsafe_s = failsafe_s
+        self.gear_translator = gear_translator or ManualGearTranslator()
         self.paired_ip: str | None = None
         self.last_seq: int | None = None
         self.last_packet_time: float | None = None
@@ -209,8 +334,10 @@ class ReceiverSession:
         self._last_arrival = now
 
         if pkt.is_neutral:
+            self.gear_translator.release_all()
             self.backend.reset()
         elif pkt.is_gamepad_mode:
+            self.gear_translator.release_all()
             self.backend.set_gamepad_state(
                 lx=pkt.lx,
                 ly=pkt.ly,
@@ -221,12 +348,19 @@ class ReceiverSession:
                 buttons=pkt.buttons,
             )
         else:
+            effective_shift = (
+                self.gear_translator.update(pkt.shift, now)
+                if pkt.is_manual_gear
+                else pkt.shift
+            )
+            if not pkt.is_manual_gear:
+                self.gear_translator.release_all()
             self.backend.set_state(
                 steer=pkt.steer,
                 gas=pkt.gas,
                 brake=pkt.brake,
                 buttons=pkt.buttons,
-                shift=pkt.shift,
+                shift=effective_shift,
             )
 
         if pkt.is_ping:
@@ -238,6 +372,7 @@ class ReceiverSession:
         if self.last_packet_time is None or self.failsafe_tripped:
             return False
         if (now - self.last_packet_time) >= self.failsafe_s:
+            self.gear_translator.release_all()
             self.backend.reset()
             self.failsafe_tripped = True
             self.last_seq = None
@@ -256,12 +391,18 @@ class ReceiverWorker:
         failsafe_ms: int,
         pairing_code: str,
         x360_button_map: dict[str, str] | None = None,
+        manual_output_mode: str = "seq_pulse",
+        manual_key_map: dict[str, str] | None = None,
     ) -> None:
         self.port = port
         self.backend_name = backend_name
         self.failsafe_ms = failsafe_ms
         self.pairing_code = pairing_code
         self.x360_button_map = x360_button_map
+        self.gear_translator = ManualGearTranslator(
+            output_mode=manual_output_mode,
+            key_map=manual_key_map,
+        )
         self.lan_ips = get_lan_ipv4_addresses()
         self.warnings = detect_conflicting_virtual_devices()
         self.driver_error: str | None = None
@@ -270,7 +411,10 @@ class ReceiverWorker:
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._snapshot = ReceiverSnapshot(backend_name=backend_name)
+        self._snapshot = ReceiverSnapshot(
+            backend_name=backend_name,
+            manual_output_mode=self.gear_translator.output_mode,
+        )
         self._high_res = False
         self._backend: GamepadBackend | None = None
         self._session: ReceiverSession | None = None
@@ -304,6 +448,7 @@ class ReceiverWorker:
             backend=self._backend,
             token=token,
             failsafe_s=self.failsafe_ms / 1000.0,
+            gear_translator=self.gear_translator,
         )
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -364,6 +509,23 @@ class ReceiverWorker:
                 self._backend.update_button_map(self.x360_button_map)
         save_config_keys({"x360_button_map": dict(custom_map)}, config_path)
 
+    def set_manual_output_mode(self, mode: str, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
+        with self._lock:
+            self.gear_translator.set_output_mode(mode)
+            self._snapshot.manual_output_mode = self.gear_translator.output_mode
+        save_config_keys({"manual_output_mode": self.gear_translator.output_mode}, config_path)
+
+    def update_manual_key_map(self, key_map: dict[str, str], config_path: Path = DEFAULT_CONFIG_PATH) -> None:
+        with self._lock:
+            self.gear_translator.release_all()
+            self.gear_translator.key_map.update({str(k): str(v) for k, v in key_map.items()})
+        save_config_keys({"manual_key_map": dict(self.gear_translator.key_map)}, config_path)
+
+    def resync_manual_neutral(self) -> None:
+        with self._lock:
+            self.gear_translator.resync_neutral()
+            self._snapshot.manual_gear = 0
+
     def test_xusb_button(self, xusb_name: str) -> None:
         with self._lock:
             backend = self._backend
@@ -390,12 +552,17 @@ class ReceiverWorker:
                 rx=s.rx,
                 ry=s.ry,
                 wheel_style=s.wheel_style,
+                manual_gear_mode=s.manual_gear_mode,
+                manual_gear=s.manual_gear,
+                manual_gear_count=s.manual_gear_count,
+                manual_output_mode=s.manual_output_mode,
             )
 
     def stop(self) -> None:
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join(timeout=1.0)
+        self.gear_translator.release_all()
         if self._backend is not None:
             self._backend.close()
             self._backend = None
@@ -438,6 +605,9 @@ class ReceiverWorker:
                         self._snapshot.rx = pkt.rx
                         self._snapshot.ry = pkt.ry
                         self._snapshot.wheel_style = pkt.wheel_style
+                        self._snapshot.manual_gear_mode = pkt.is_manual_gear
+                        self._snapshot.manual_gear = pkt.shift if pkt.is_manual_gear else 0
+                        self._snapshot.manual_gear_count = pkt.manual_gear_count if pkt.is_manual_gear else self._snapshot.manual_gear_count
                         self._snapshot.paired_ip = self._session.paired_ip
                         self._snapshot.failsafe_tripped = False
                         self._snapshot.jitter_ms = self._session.jitter_ema_ms
@@ -453,6 +623,7 @@ class ReceiverWorker:
                     self._snapshot.brake = 0
                     self._snapshot.buttons = 0
                     self._snapshot.shift = 0
+                    self._snapshot.manual_gear = 0
                     self._snapshot.failsafe_tripped = True
 
                 elapsed = now - last_hz_time
@@ -546,6 +717,8 @@ def main() -> int:
         failsafe_ms=failsafe_ms,
         pairing_code=code,
         x360_button_map=cfg.get("x360_button_map"),
+        manual_output_mode=str(cfg.get("manual_output_mode", "seq_pulse")),
+        manual_key_map=cfg.get("manual_key_map"),
     )
 
     if args.cli:

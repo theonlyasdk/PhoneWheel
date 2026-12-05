@@ -11,6 +11,7 @@ from protocol import (
     BTN_ENGINE,
     BTN_HANDBRAKE,
     BTN_HORN,
+    FLAG_MANUAL_GEAR,
     FLAG_NEUTRAL,
     FLAG_PING,
     GP_A,
@@ -25,7 +26,7 @@ from protocol import (
     encode_packet,
     is_newer_seq,
 )
-from receiver import ReceiverSession, ReceiverWorker, build_discover_reply
+from receiver import ManualGearTranslator, ReceiverSession, ReceiverWorker, build_discover_reply
 
 
 class FakeBackend:
@@ -198,3 +199,45 @@ def test_worker_monitor_fallback_handles_missing_driver_and_cleanup() -> None:
     snap = worker.get_snapshot()
     assert snap.failsafe_tripped is True
     worker.stop()
+
+
+def test_manual_gear_packet_and_translator_modes() -> None:
+    token = derive_token("123456")
+    raw = encode_packet(
+        seq=5,
+        steer=0,
+        gas=0,
+        brake=0,
+        buttons=0,
+        shift=-1,
+        token=token,
+        flags=FLAG_MANUAL_GEAR,
+        reserved=7,
+    )
+    decoded = decode_packet(raw)
+    assert decoded is not None
+    assert decoded.is_manual_gear is True
+    assert decoded.shift == -1
+    assert decoded.manual_gear_count == 7
+
+    # Sequential pulse sync: N (0) -> Gear 2 queues two +1 pulses cleanly spaced across timestamps
+    seq_tx = ManualGearTranslator(output_mode="seq_pulse")
+    assert seq_tx.update(2, 1.000) == 1
+    assert seq_tx.update(2, 1.050) == 1
+    assert seq_tx.update(2, 1.100) == 0  # Neutral gap
+    assert seq_tx.update(2, 1.160) == 1  # Second +1 pulse to reach Gear 2
+    assert seq_tx.update(2, 1.270) == 0  # Done
+
+    # H-Gate Hold mode holds key cleanly while in gear and releases upon Neutral
+    key_events: list[tuple[str, bool]] = []
+
+    def fake_key(k: str, pressed: bool) -> bool:
+        key_events.append((k, pressed))
+        return True
+
+    hold_tx = ManualGearTranslator(output_mode="keys_hold", key_sender=fake_key)
+    assert hold_tx.update(3, 1.0) == 0
+    assert hold_tx.update(0, 1.1) == 0
+    assert hold_tx.update(-1, 1.2) == 0
+    hold_tx.release_all()
+    assert key_events == [("3", True), ("3", False), ("r", True), ("r", False)]

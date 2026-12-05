@@ -121,4 +121,20 @@ class SteerMathTest {
         state = SteerMath.stepWheelVisual(state, targetNorm = 0f, resetEpoch = 2L, dtSeconds = 0.016f)
         assertTrue(state.displayNorm > 0.02f && state.resetOffset > 0.02f)
     }
+
+    @Test
+    fun manualGearLayoutsMapAllForwardGearsAndReverse() {
+        for (mode in ManualGearCount.entries) {
+            for (g in 1..mode.forwardGears) {
+                assertTrue("Expected gear $g in ${mode.label}", mode.positionOf(g) != null)
+            }
+            assertTrue("Expected reverse gear in ${mode.label}", mode.positionOf(-1) != null)
+            assertNull("Should not contain gear ${mode.forwardGears + 1}", mode.positionOf(mode.forwardGears + 1))
+        }
+        // Check 4-speed & 6-speed blocked upper reverse column slots
+        assertNull(ManualGearCount.FOUR.gateAt(2, true))
+        assertNull(ManualGearCount.SIX.gateAt(3, true))
+        assertEquals(7, ManualGearCount.SEVEN.gateAt(3, true))
+        assertEquals(-1, ManualGearCount.SEVEN.gateAt(3, false))
+    }
 }

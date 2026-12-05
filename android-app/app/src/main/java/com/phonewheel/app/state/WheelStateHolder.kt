@@ -30,6 +30,7 @@ class WheelStateHolder {
     val brakeUint8 = AtomicInteger(0)
     val buttonMask = AtomicInteger(0)
     val shiftState = AtomicInteger(0)
+    val manualGear = AtomicInteger(0)
 
     // Standard Xbox 360 Gamepad mode (v2) fields
     @Volatile
@@ -119,6 +120,12 @@ class WheelStateHolder {
         return combined
     }
 
+    fun setManualGear(gear: Int) {
+        if (manualGear.getAndSet(gear.coerceIn(-1, 8)) != gear.coerceIn(-1, 8)) {
+            LockSupport.unpark(senderThreadRef)
+        }
+    }
+
     fun toggleButtonBit(bit: Int): Boolean {
         while (true) {
             val current = buttonMask.get()
@@ -139,6 +146,7 @@ class WheelStateHolder {
         brakeUint8.set(0)
         buttonMask.set(0)
         shiftState.set(0)
+        manualGear.set(0)
         gpLx.set(0)
         gpLy.set(0)
         gpRx.set(0)

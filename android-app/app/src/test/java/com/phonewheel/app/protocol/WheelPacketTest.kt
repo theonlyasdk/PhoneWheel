@@ -120,4 +120,22 @@ class WheelPacketTest {
         )
         assertEquals((WheelPacket.FLAG_PING or realisticBits).toByte(), pkt[3])
     }
+
+    @Test
+    fun manualGearFlagAndCountEncodeIntoPacketHeader() {
+        val pkt = WheelPacket.encode(
+            seq = 7L,
+            steer = 0,
+            gas = 0,
+            brake = 0,
+            buttons = 0,
+            shift = -1,
+            token = 999L,
+            flags = WheelPacket.FLAG_MANUAL_GEAR,
+            reserved = 7,
+        )
+        assertEquals(WheelPacket.FLAG_MANUAL_GEAR.toByte(), pkt[3])
+        assertEquals((-1).toByte(), pkt[14])
+        assertEquals(7.toByte(), pkt[15])
+    }
 }

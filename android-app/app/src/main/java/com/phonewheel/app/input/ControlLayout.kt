@@ -8,6 +8,7 @@ enum class ControlSlotId(val label: String) {
     BRAKE_PEDAL("Brake pedal"),
     GAS_PEDAL("Gas pedal"),
     WHEEL("Steering wheel"),
+    SHIFTER("Manual H-shifter"),
     TOP_MENU("Top bar button"),
     LEFT_1("Left slot 1"),
     LEFT_2("Left slot 2"),

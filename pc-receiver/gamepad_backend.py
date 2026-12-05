@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import sys
 from abc import ABC, abstractmethod
 from typing import Any, Mapping
 
@@ -391,3 +393,53 @@ def create_backend(
     if normalized == "monitor":
         return MonitorOnlyBackend()
     raise ValueError(f"Unsupported gamepad backend: {name!r} (expected 'x360' or 'ds4')")
+
+
+_INPUT_KEYBOARD = 1
+_KEYEVENTF_SCANCODE = 0x0008
+_KEYEVENTF_KEYUP = 0x0002
+
+if sys.platform == "win32":
+    class _KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", ctypes.c_ushort),
+            ("wScan", ctypes.c_ushort),
+            ("dwFlags", ctypes.c_uint),
+            ("time", ctypes.c_uint),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [
+            ("ki", _KEYBDINPUT),
+            ("_pad", ctypes.c_byte * 32),
+        ]
+
+    class _INPUT(ctypes.Structure):
+        _fields_ = [
+            ("type", ctypes.c_uint),
+            ("u", _INPUT_UNION),
+        ]
+
+
+def send_windows_key(key_char: str, pressed: bool) -> bool:
+    """Send a low-level hardware scan code keyboard event on Windows for H-shifter gear keys."""
+    if sys.platform != "win32" or not key_char:
+        return False
+    ch = key_char.strip()
+    if not ch:
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        vk = user32.VkKeyScanW(ord(ch[0])) & 0xFF
+        if vk == 0xFF:
+            return False
+        scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
+        flags = _KEYEVENTF_SCANCODE | (0 if pressed else _KEYEVENTF_KEYUP)
+        inp = _INPUT(
+            type=_INPUT_KEYBOARD,
+            u=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)),
+        )
+        return user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)) == 1
+    except Exception:
+        return False

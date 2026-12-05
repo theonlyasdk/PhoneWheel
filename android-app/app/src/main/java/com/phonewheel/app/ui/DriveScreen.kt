@@ -49,6 +49,7 @@ import com.phonewheel.app.input.AppSettings
 import com.phonewheel.app.input.ControlSlotId
 import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.DriveAction
+import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.input.WheelVisualState
@@ -95,6 +96,7 @@ fun DriveScreen(
     var autoClutchActive by remember { mutableStateOf(false) }
     var manualClutchHeld by remember { mutableStateOf(false) }
     var autoClutchReleaseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var uiManualGear by remember { mutableIntStateOf(stateHolder.manualGear.get()) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -142,6 +144,7 @@ fun DriveScreen(
                     val lastAck = stateHolder.lastPacketAckTimeMs.get()
                     uiAckFresh = lastAck > 0L && (System.currentTimeMillis() - lastAck) < 2500L
                     uiErr = stateHolder.lastError
+                    uiManualGear = stateHolder.manualGear.get()
                 }
             }
         }
@@ -191,6 +194,23 @@ fun DriveScreen(
                     if (!manualClutchHeld) {
                         stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, false)
                     }
+                }
+            }
+        }
+    }
+
+    val onManualGearSelected: (Int) -> Unit = { newGear ->
+        uiManualGear = newGear
+        stateHolder.setManualGear(newGear)
+        if (appSettings.autoClutchOnShift) {
+            autoClutchReleaseJob?.cancel()
+            autoClutchActive = true
+            stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, true)
+            autoClutchReleaseJob = scope.launch {
+                delay(180)
+                autoClutchActive = false
+                if (!manualClutchHeld) {
+                    stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, false)
                 }
             }
         }
@@ -436,13 +456,25 @@ fun DriveScreen(
                         )
                     }
 
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        renderSlotButton(ControlSlotId.RIGHT_1)
-                        renderSlotButton(ControlSlotId.RIGHT_2)
-                        renderSlotButton(ControlSlotId.RIGHT_3)
+                    if (appSettings.gearboxMode == GearboxMode.MANUAL) {
+                        Box(modifier = slotOffsetModifier(ControlSlotId.SHIFTER)) {
+                            ManualHShifter(
+                                gearCount = appSettings.manualGearCount,
+                                currentGear = uiManualGear,
+                                haptics = haptics,
+                                enabled = !isEditingLayout,
+                                onGearSelected = onManualGearSelected,
+                            )
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            renderSlotButton(ControlSlotId.RIGHT_1)
+                            renderSlotButton(ControlSlotId.RIGHT_2)
+                            renderSlotButton(ControlSlotId.RIGHT_3)
+                        }
                     }
                 }
 
@@ -451,10 +483,14 @@ fun DriveScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    renderSlotButton(ControlSlotId.BOTTOM_1)
-                    renderSlotButton(ControlSlotId.BOTTOM_2)
-                    renderSlotButton(ControlSlotId.BOTTOM_3)
-                    renderSlotButton(ControlSlotId.BOTTOM_4)
+                    val botMinW = if (appSettings.gearboxMode == GearboxMode.MANUAL) 78.dp else 92.dp
+                    renderSlotButton(ControlSlotId.BOTTOM_1, minWidth = botMinW)
+                    renderSlotButton(ControlSlotId.BOTTOM_2, minWidth = botMinW)
+                    renderSlotButton(ControlSlotId.BOTTOM_3, minWidth = botMinW)
+                    renderSlotButton(ControlSlotId.BOTTOM_4, minWidth = botMinW)
+                    if (appSettings.gearboxMode == GearboxMode.MANUAL) {
+                        renderSlotButton(ControlSlotId.RIGHT_3, minWidth = botMinW)
+                    }
                 }
             }
 
@@ -656,6 +692,8 @@ private fun MomentaryControlButton(
                 color = contentColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -703,6 +741,8 @@ private fun TapControlButton(
                 color = contentColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

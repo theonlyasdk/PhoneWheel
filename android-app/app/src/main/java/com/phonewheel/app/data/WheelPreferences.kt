@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.core.content.edit
 import com.phonewheel.app.input.AppSettings
 import com.phonewheel.app.input.CustomLayoutConfig
+import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
+import com.phonewheel.app.input.ManualGearCount
 import com.phonewheel.app.input.PedalWidthMode
 import com.phonewheel.app.input.SteerPosture
 import com.phonewheel.app.input.SteerSettings
@@ -86,6 +88,8 @@ class WheelPreferences(context: Context) {
         val typeName = prefs.getString("hap_type", HapticType.CLICK.name)
         val widthName = prefs.getString("pedal_width", PedalWidthMode.STANDARD.name)
         val styleName = prefs.getString("wheel_style", WheelStyle.SPORT.name)
+        val gearboxName = prefs.getString("gearbox_mode", GearboxMode.DCT.name)
+        val gearCountName = prefs.getString("manual_gear_count", ManualGearCount.SIX.name)
 
         return AppSettings(
             hapticStrength = HapticStrength.entries.firstOrNull { it.name == strengthName }
@@ -104,6 +108,10 @@ class WheelPreferences(context: Context) {
                 ?: PedalWidthMode.STANDARD,
             sendRateHz = prefs.getInt("send_hz", 100),
             volumeKeyRecenter = prefs.getBoolean("vol_recenter", true),
+            gearboxMode = GearboxMode.entries.firstOrNull { it.name == gearboxName }
+                ?: GearboxMode.DCT,
+            manualGearCount = ManualGearCount.entries.firstOrNull { it.name == gearCountName }
+                ?: ManualGearCount.SIX,
         )
     }
 
@@ -123,6 +131,8 @@ class WheelPreferences(context: Context) {
             putString("pedal_width", a.pedalWidth.name)
             putInt("send_hz", a.sendRateHz)
             putBoolean("vol_recenter", a.volumeKeyRecenter)
+            putString("gearbox_mode", a.gearboxMode.name)
+            putString("manual_gear_count", a.manualGearCount.name)
         }
     }
 
