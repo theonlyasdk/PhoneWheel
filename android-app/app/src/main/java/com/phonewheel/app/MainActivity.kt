@@ -14,6 +14,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -21,6 +27,7 @@ import com.phonewheel.app.ui.DriveScreen
 import com.phonewheel.app.ui.GamepadScreen
 import com.phonewheel.app.ui.PhoneWheelTheme
 import com.phonewheel.app.ui.SetupCardScreen
+import com.phonewheel.app.ui.SplashZoomOverlay
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -28,60 +35,76 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
+        }
         super.onCreate(savedInstanceState)
         PhoneWheelRuntime.ensureInitialized(this)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
+        requestPeakRefreshRate()
         applyOrientation(PhoneWheelRuntime.steerSettings.flipLandscape)
         requestLocalNetworkIfNeeded()
 
         setContent {
             PhoneWheelTheme {
+                var showSplash by remember { mutableStateOf(!PhoneWheelRuntime.hasShownLaunchSplash) }
                 val cfg = PhoneWheelRuntime.connectionConfig
                 val isReady = cfg.setupDone && cfg.host.isNotBlank() && cfg.pairingCode.length == 6
-                if (!isReady) {
-                    SetupCardScreen(
-                        initialConfig = cfg,
-                        haptics = PhoneWheelRuntime.haptics,
-                        hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
-                        onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
-                        onStartDriving = { updated ->
-                            PhoneWheelRuntime.updateConnection(updated)
-                        },
-                    )
-                } else {
-                    Crossfade(
-                        targetState = PhoneWheelRuntime.isGamepadMode,
-                        animationSpec = tween(durationMillis = 180),
-                        label = "ModeSwitch",
-                    ) { gamepadMode ->
-                        if (gamepadMode) {
-                            GamepadScreen(
-                                stateHolder = PhoneWheelRuntime.stateHolder,
-                                haptics = PhoneWheelRuntime.haptics,
-                                gyroStickEnabled = PhoneWheelRuntime.gamepadGyroLeftStick,
-                                onToggleGyroStick = { PhoneWheelRuntime.setGamepadGyroStick(it) },
-                                onSwitchToWheel = { PhoneWheelRuntime.switchGamepadMode(false) },
-                                onOpenSettings = { openSettingsActivity() },
-                            )
-                        } else {
-                            DriveScreen(
-                                stateHolder = PhoneWheelRuntime.stateHolder,
-                                haptics = PhoneWheelRuntime.haptics,
-                                steerSettings = PhoneWheelRuntime.steerSettings,
-                                appSettings = PhoneWheelRuntime.appSettings,
-                                layoutConfig = PhoneWheelRuntime.customLayoutConfig,
-                                isEditingLayout = PhoneWheelRuntime.isEditingLayout,
-                                hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
-                                onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
-                                onMoveControl = { slot, dx, dy -> PhoneWheelRuntime.moveControlSlot(slot, dx, dy) },
-                                onFinishEditingLayout = { PhoneWheelRuntime.finishLayoutEditor() },
-                                onResetLayoutOffsets = { PhoneWheelRuntime.resetLayoutOffsets() },
-                                onSwitchToGamepad = { PhoneWheelRuntime.switchGamepadMode(true) },
-                                onOpenSettings = { openSettingsActivity() },
-                            )
+                Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
+                    if (!isReady) {
+                        SetupCardScreen(
+                            initialConfig = cfg,
+                            haptics = PhoneWheelRuntime.haptics,
+                            hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
+                            onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
+                            onStartDriving = { updated ->
+                                PhoneWheelRuntime.updateConnection(updated)
+                            },
+                        )
+                    } else {
+                        Crossfade(
+                            targetState = PhoneWheelRuntime.isGamepadMode,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "ModeSwitch",
+                        ) { gamepadMode ->
+                            if (gamepadMode) {
+                                GamepadScreen(
+                                    stateHolder = PhoneWheelRuntime.stateHolder,
+                                    haptics = PhoneWheelRuntime.haptics,
+                                    gyroStickEnabled = PhoneWheelRuntime.gamepadGyroLeftStick,
+                                    onToggleGyroStick = { PhoneWheelRuntime.setGamepadGyroStick(it) },
+                                    onSwitchToWheel = { PhoneWheelRuntime.switchGamepadMode(false) },
+                                    onOpenSettings = { openSettingsActivity() },
+                                )
+                            } else {
+                                DriveScreen(
+                                    stateHolder = PhoneWheelRuntime.stateHolder,
+                                    haptics = PhoneWheelRuntime.haptics,
+                                    steerSettings = PhoneWheelRuntime.steerSettings,
+                                    appSettings = PhoneWheelRuntime.appSettings,
+                                    layoutConfig = PhoneWheelRuntime.customLayoutConfig,
+                                    isEditingLayout = PhoneWheelRuntime.isEditingLayout,
+                                    hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
+                                    onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
+                                    onMoveControl = { slot, dx, dy -> PhoneWheelRuntime.moveControlSlot(slot, dx, dy) },
+                                    onFinishEditingLayout = { PhoneWheelRuntime.finishLayoutEditor() },
+                                    onResetLayoutOffsets = { PhoneWheelRuntime.resetLayoutOffsets() },
+                                    onSwitchToGamepad = { PhoneWheelRuntime.switchGamepadMode(true) },
+                                    onOpenSettings = { openSettingsActivity() },
+                                )
+                            }
                         }
+                    }
+
+                    if (showSplash) {
+                        SplashZoomOverlay(
+                            onFinished = {
+                                PhoneWheelRuntime.hasShownLaunchSplash = true
+                                showSplash = false
+                            },
+                        )
                     }
                 }
             }
@@ -161,6 +184,27 @@ class MainActivity : ComponentActivity() {
             ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+    }
+
+    private fun requestPeakRefreshRate() {
+        val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        } ?: return
+        val currentMode = activeDisplay.mode
+        val bestMode = activeDisplay.supportedModes
+            .filter {
+                it.physicalWidth == currentMode.physicalWidth &&
+                    it.physicalHeight == currentMode.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate }
+            ?: return
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = bestMode.modeId
+            preferredRefreshRate = bestMode.refreshRate
         }
     }
 

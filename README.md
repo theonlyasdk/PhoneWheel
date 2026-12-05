@@ -10,30 +10,30 @@ Turn an Android phone into a low-latency steering wheel, analog pedals, and a vi
 
 No ads, no purchases, no accounts, and no analytics — only local Wi-Fi UDP packets straight to your PC.
 
-**[Website & Interactive Gallery](https://theonlyasdk.github.io/PhoneWheel/)** · **[Download v1.1.0](https://github.com/theonlyasdk/PhoneWheel/releases/latest)**
+**[Website & Interactive Gallery](https://theonlyasdk.github.io/PhoneWheel/)** · **[Download v1.2.0](https://github.com/theonlyasdk/PhoneWheel/releases/latest)**
 
 ---
 
 ## Features
 
-- **Smooth Multi-Turn Steering:** Samples gravity and rotation sensors at 200 Hz with continuous angle unwrapping (`40°–900°`), velocity-adaptive smoothing, and soft-lock haptic bumps.
+- **Smooth Multi-Turn Steering & Physics Easing:** Samples gravity and rotation sensors at 200 Hz with continuous angle unwrapping (`40°–900°`), velocity-adaptive smoothing, soft-lock haptic bumps, zero-lag active steering and pedal tracking, and smooth ease-out reset when pedals or wheel center return to zero.
 - **Xbox 360 & PlayStation DualShock 4 Support:** Switch the Windows receiver between virtual **Xbox 360** and **DualShock 4 (PS4)** gamepads at any time because different PC games prefer different controller drivers.
 - **Custom Button Mappings & Drag-to-Move Layout:** Reposition the steering wheel, gas and brake pedals, and every button slot directly on the screen, or remap any slot in Settings > **Layout & Mapping**.
 - **Instant Wheel / Gamepad Switch:** Flip between **Driving Wheel Mode** (20-byte UDP stream) and full **Gamepad Mode** (24-byte UDP stream with dual thumbsticks, triggers, D-pad, face buttons, and optional gyro steering).
 - **Zero-Hassle Pairing:** Connect over automatic LAN discovery, scan the desktop **Quick Pair QR** code, or enter a 6-digit code with a 300 ms failsafe neutral reset.
-- **Tunable Haptics & 7-Tab Settings:** Customize vibration strength and pattern, pedal sensitivity curve, gas cap, auto-clutch on shift, volume-key quick-center, and live wheel calibration.
+- **Tunable Haptics & 8-Tab Settings:** Customize vibration strength and pattern, pedal sensitivity curve, gas cap, auto-clutch on shift, volume-key quick-center, **Realistic 3D / Detailed Vector / Simple Ring** wheel styles with crisp Lucide icons, live wheel calibration, and the **About** tab.
 - **Desktop Receiver App:** Dark `Inter`-styled Tkinter monitor showing live steering and pedal telemetry, editable CPM 2 bindings, one-click ViGEmBus 1.22.0 installation, and Windows Firewall configuration.
 
 ---
 
 ## Quick Start
 
-1. Download **`PhoneWheelReceiver-v1.1.0.exe`** and **`PhoneWheel-v1.1.0.apk`** from [Releases](https://github.com/theonlyasdk/PhoneWheel/releases/latest).
-2. Run **`PhoneWheelReceiver-v1.1.0.exe`** on Windows.
+1. Download **`PhoneWheelReceiver-v1.2.0.exe`** and **`PhoneWheel-v1.2.0.apk`** from [Releases](https://github.com/theonlyasdk/PhoneWheel/releases/latest).
+2. Run **`PhoneWheelReceiver-v1.2.0.exe`** on Windows.
    - Click **Install ViGEmBus 1.22.0** when prompted. Don't install vJoy because active vJoy devices can lock CPM 2 steering.
    - Click **Allow Firewall (UDP)** in **Setup & Fixes** if Windows blocks incoming UDP `5555`.
    - Pick **X360** (Xbox 360) or **DS4** (PlayStation DualShock 4) in the bottom-left sidebar.
-3. Install **`PhoneWheel-v1.1.0.apk`** on Android (Android 8.0+ / API 26+).
+3. Install **`PhoneWheel-v1.2.0.apk`** on Android (Android 8.0+ / API 26+).
 4. Open **Phone Wheel** and wait for Wi-Fi auto-connect or scan the desktop **Quick Pair QR** code.
 5. Verify axes in `joy.cpl`, keep the receiver open, and launch **Car Parking Multiplayer 2** or any controller-supported PC game.
 

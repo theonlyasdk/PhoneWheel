@@ -62,6 +62,11 @@ class WheelStateHolder {
     val packetsPerSecond = AtomicInteger(0)
     val lastRttMs = AtomicInteger(-1)
     val lastPacketAckTimeMs = AtomicLong(0L)
+    val steerResetEpoch = AtomicLong(0L)
+
+    fun markWheelReset() {
+        steerResetEpoch.incrementAndGet()
+    }
 
     fun setButtonPressed(bit: Int, pressed: Boolean) {
         updateLatchedMask(buttonMask, driveHoldUntilMs, bit, pressed)
@@ -127,6 +132,7 @@ class WheelStateHolder {
     }
 
     fun resetControls() {
+        markWheelReset()
         steerNormalized = 0f
         steerInt16.set(0)
         gasUint8.set(0)

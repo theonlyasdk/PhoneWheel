@@ -71,4 +71,35 @@ class SteerMathTest {
         assertEquals(0.8f, SteerMath.shapePedalFraction(1.0f, 1.0f, 80), 1e-4f)
         assertEquals(0.25f, SteerMath.shapePedalFraction(0.5f, 2.0f, 100), 1e-4f)
     }
+
+    @Test
+    fun lerpWhenInactiveSkipsSmoothingDuringActiveInputAndEasesOnReset() {
+        // Active input jumps immediately to target with zero lag
+        val active = SteerMath.lerpWhenInactive(
+            current = 0.1f,
+            target = 0.85f,
+            isActiveInput = true,
+            dtSeconds = 0.016f,
+        )
+        assertEquals(0.85f, active, 1e-4f)
+
+        // Inactive reset smoothly eases toward resting value (strictly between current and target)
+        val releasedStep = SteerMath.lerpWhenInactive(
+            current = 0.85f,
+            target = 0f,
+            isActiveInput = false,
+            dtSeconds = 0.016f,
+            speed = 18f,
+        )
+        assertTrue(releasedStep > 0.1f && releasedStep < 0.85f)
+
+        // Snaps cleanly when inside epsilon
+        val snapped = SteerMath.lerpWhenInactive(
+            current = 0.001f,
+            target = 0f,
+            isActiveInput = false,
+            dtSeconds = 0.016f,
+        )
+        assertEquals(0f, snapped, 1e-6f)
+    }
 }

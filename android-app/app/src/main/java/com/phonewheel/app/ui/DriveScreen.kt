@@ -84,22 +84,78 @@ fun DriveScreen(
     var uiSteerNorm by remember { mutableFloatStateOf(0f) }
     var uiGasFrac by remember { mutableFloatStateOf(0f) }
     var uiBrakeFrac by remember { mutableFloatStateOf(0f) }
+    var isGasActive by remember { mutableStateOf(false) }
+    var isBrakeActive by remember { mutableStateOf(false) }
     var uiHz by remember { mutableIntStateOf(0) }
     var uiRttMs by remember { mutableIntStateOf(-1) }
     var uiAckFresh by remember { mutableStateOf(false) }
     var uiErr by remember { mutableStateOf<String?>(null) }
     var handbrakeLatched by remember { mutableStateOf(false) }
+    var autoClutchActive by remember { mutableStateOf(false) }
+    var manualClutchHeld by remember { mutableStateOf(false) }
+    var autoClutchReleaseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
     LaunchedEffect(stateHolder) {
         var lastTextUpdateNs = 0L
+        var prevFrameNs = 0L
+        var prevTargetNorm = 0f
+        var seenResetEpoch = stateHolder.steerResetEpoch.get()
+        var isWheelResetEasing = false
+
         while (true) {
             withFrameNanos { frameNs ->
+                val dtSec = if (prevFrameNs == 0L) {
+                    0.016f
+                } else {
+                    ((frameNs - prevFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                prevFrameNs = frameNs
+
                 val targetNorm = stateHolder.steerNormalized
-                uiSteerNorm += (targetNorm - uiSteerNorm) * 0.45f
-                uiGasFrac = stateHolder.gasUint8.get() / 255f
-                uiBrakeFrac = stateHolder.brakeUint8.get() / 255f
+                val steerDelta = kotlin.math.abs(targetNorm - prevTargetNorm)
+                val resetEpoch = stateHolder.steerResetEpoch.get()
+                if (resetEpoch != seenResetEpoch) {
+                    seenResetEpoch = resetEpoch
+                    isWheelResetEasing = true
+                }
+                if (isWheelResetEasing && steerDelta > 0.012f && kotlin.math.abs(targetNorm) > 0.03f) {
+                    isWheelResetEasing = false
+                }
+                val isActivelySteering = !isWheelResetEasing && steerDelta > 0.0008f
+                val shouldHoldRaw = !isWheelResetEasing && kotlin.math.abs(targetNorm) >= 0.02f
+                uiSteerNorm = if (isActivelySteering || shouldHoldRaw) {
+                    targetNorm
+                } else {
+                    SteerMath.lerpWhenInactive(
+                        current = uiSteerNorm,
+                        target = targetNorm,
+                        isActiveInput = false,
+                        dtSeconds = dtSec,
+                        speed = 10f,
+                        snapEpsilon = 0.0015f,
+                    ).also { next ->
+                        if (next == targetNorm) isWheelResetEasing = false
+                    }
+                }
+                prevTargetNorm = targetNorm
+
+                uiGasFrac = SteerMath.lerpWhenInactive(
+                    current = uiGasFrac,
+                    target = stateHolder.gasUint8.get() / 255f,
+                    isActiveInput = isGasActive,
+                    dtSeconds = dtSec,
+                    speed = 11.5f,
+                )
+                uiBrakeFrac = SteerMath.lerpWhenInactive(
+                    current = uiBrakeFrac,
+                    target = stateHolder.brakeUint8.get() / 255f,
+                    isActiveInput = isBrakeActive,
+                    dtSeconds = dtSec,
+                    speed = 11.5f,
+                )
+
                 if (frameNs - lastTextUpdateNs >= 200_000_000L) {
                     lastTextUpdateNs = frameNs
                     uiHz = stateHolder.packetsPerSecond.get()
@@ -139,15 +195,25 @@ fun DriveScreen(
     }
 
     val triggerShift: (Int, Boolean) -> Unit = { dir, pressed ->
-        if (pressed && appSettings.autoClutchOnShift) {
-            stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, true)
+        if (pressed) {
             stateHolder.shiftState.set(dir)
-            scope.launch {
-                delay(120)
-                stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, false)
+            if (appSettings.autoClutchOnShift) {
+                autoClutchReleaseJob?.cancel()
+                autoClutchActive = true
+                stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, true)
             }
         } else {
-            stateHolder.shiftState.set(if (pressed) dir else 0)
+            stateHolder.shiftState.set(0)
+            if (autoClutchActive) {
+                autoClutchReleaseJob?.cancel()
+                autoClutchReleaseJob = scope.launch {
+                    delay(140)
+                    autoClutchActive = false
+                    if (!manualClutchHeld) {
+                        stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, false)
+                    }
+                }
+            }
         }
     }
 
@@ -181,11 +247,17 @@ fun DriveScreen(
                     icon = action.icon,
                     tintColor = action.tintColor,
                     haptics = haptics,
+                    externalPressed = action == DriveAction.CLUTCH && autoClutchActive,
                     holdDelayMs = if (isExitConfirm) 350L else 0L,
                     minWidth = minWidth,
                     onPressedChanged = { pressed ->
                         if (action.shiftDir != 0) {
                             triggerShift(action.shiftDir, pressed)
+                        } else if (action.bitMask == WheelPacket.BTN_CLUTCH) {
+                            manualClutchHeld = pressed
+                            if (pressed || !autoClutchActive) {
+                                stateHolder.setButtonPressed(action.bitMask, pressed)
+                            }
                         } else if (action.bitMask != 0) {
                             stateHolder.setButtonPressed(action.bitMask, pressed)
                         }
@@ -211,6 +283,7 @@ fun DriveScreen(
                 tintColor = ControlColors.Brake,
                 haptics = haptics,
                 enabled = !isEditingLayout,
+                onActiveChanged = { isBrakeActive = it },
                 onValueChanged = { rawFrac ->
                     val shaped = SteerMath.shapePedalFraction(rawFrac, appSettings.pedalCurveExponent, 100)
                     stateHolder.brakeUint8.set((shaped * 255f).roundToInt().coerceIn(0, 255))
@@ -236,6 +309,7 @@ fun DriveScreen(
                 tintColor = ControlColors.Gas,
                 haptics = haptics,
                 enabled = !isEditingLayout,
+                onActiveChanged = { isGasActive = it },
                 onValueChanged = { rawFrac ->
                     val shaped = SteerMath.shapePedalFraction(
                         rawFrac,
@@ -337,7 +411,7 @@ fun DriveScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TapControlButton(
                                 label = "Gamepad",
-                                icon = CarIconType.PEDALS,
+                                icon = CarIconType.GAMEPAD,
                                 tintColor = WheelPalette.Accent,
                                 haptics = haptics,
                                 active = true,
@@ -441,6 +515,7 @@ private fun AnalogPedal(
     tintColor: Color,
     haptics: HapticController,
     enabled: Boolean,
+    onActiveChanged: (Boolean) -> Unit,
     onValueChanged: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -454,6 +529,7 @@ private fun AnalogPedal(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 down.consume()
+                onActiveChanged(true)
                 haptics.triggerButtonPress()
                 val initial = (1f - (down.position.y / heightPx.toFloat())).coerceIn(0f, 1f)
                 onValueChanged(initial)
@@ -464,6 +540,7 @@ private fun AnalogPedal(
                     val change = event.changes.firstOrNull { it.id == activeId }
                         ?: event.changes.firstOrNull { it.pressed }
                     if (change == null || !change.pressed || event.type == PointerEventType.Release) {
+                        onActiveChanged(false)
                         haptics.triggerButtonRelease()
                         onValueChanged(0f)
                         break
@@ -528,19 +605,21 @@ private fun MomentaryControlButton(
     tintColor: Color,
     haptics: HapticController,
     onPressedChanged: (Boolean) -> Unit,
+    externalPressed: Boolean = false,
     holdDelayMs: Long = 0L,
     minWidth: Dp = 92.dp,
 ) {
     var pressed by remember { mutableStateOf(false) }
+    val isHighlighted = pressed || externalPressed
     val shape = RoundedCornerShape(10.dp)
     val scope = rememberCoroutineScope()
 
-    val containerColor = if (pressed) {
+    val containerColor = if (isHighlighted) {
         tintColor.copy(alpha = 0.88f)
     } else {
         tintColor.copy(alpha = 0.14f)
     }
-    val contentColor = if (pressed) Color(0xFF09090B) else WheelPalette.TextPrimary
+    val contentColor = if (isHighlighted) Color(0xFF09090B) else WheelPalette.TextPrimary
 
     Surface(
         modifier = Modifier
@@ -590,7 +669,7 @@ private fun MomentaryControlButton(
         ) {
             CarControlIcon(
                 type = icon,
-                tint = if (pressed) Color(0xFF09090B) else tintColor,
+                tint = if (isHighlighted) Color(0xFF09090B) else tintColor,
                 size = 15.dp,
             )
             Text(

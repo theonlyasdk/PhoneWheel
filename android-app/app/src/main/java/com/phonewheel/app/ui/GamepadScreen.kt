@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonewheel.app.haptics.HapticController
+import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.protocol.WheelPacket
 import com.phonewheel.app.state.WheelStateHolder
 import kotlin.math.hypot
@@ -384,11 +385,31 @@ private fun AnalogThumbstick(
     onStickMoved: (Float, Float) -> Unit,
     size: Dp = 136.dp,
 ) {
-    var normX by remember { mutableFloatStateOf(0f) }
-    var normY by remember { mutableFloatStateOf(0f) }
+    var targetX by remember { mutableFloatStateOf(0f) }
+    var targetY by remember { mutableFloatStateOf(0f) }
+    var visualX by remember { mutableFloatStateOf(0f) }
+    var visualY by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
     var sizePx by remember { mutableIntStateOf(1) }
 
-    val displayX = externalX ?: normX
+    LaunchedEffect(isDragging, targetX, targetY) {
+        if (isDragging) {
+            visualX = targetX
+            visualY = targetY
+        } else {
+            var prevNs = 0L
+            while (visualX != targetX || visualY != targetY) {
+                withFrameNanos { ns ->
+                    val dt = if (prevNs == 0L) 0.016f else ((ns - prevNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    prevNs = ns
+                    visualX = SteerMath.lerpWhenInactive(visualX, targetX, false, dt, speed = 13f)
+                    visualY = SteerMath.lerpWhenInactive(visualY, targetY, false, dt, speed = 13f)
+                }
+            }
+        }
+    }
+
+    val displayX = externalX ?: visualX
 
     Box(
         modifier = Modifier
@@ -400,6 +421,7 @@ private fun AnalogThumbstick(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    isDragging = true
                     haptics.triggerButtonPress()
 
                     val updateFromPos: (Offset) -> Unit = { pos ->
@@ -411,8 +433,10 @@ private fun AnalogThumbstick(
                         val clamped = dist.coerceAtMost(maxR)
                         val nx = (dx / dist) * (clamped / maxR)
                         val ny = (dy / dist) * (clamped / maxR)
-                        normX = nx
-                        normY = ny
+                        targetX = nx
+                        targetY = ny
+                        visualX = nx
+                        visualY = ny
                         onStickMoved(nx, ny)
                     }
                     updateFromPos(down.position)
@@ -423,9 +447,10 @@ private fun AnalogThumbstick(
                         val change = event.changes.firstOrNull { it.id == activeId }
                             ?: event.changes.firstOrNull { it.pressed }
                         if (change == null || !change.pressed || event.type == PointerEventType.Release) {
+                            isDragging = false
                             haptics.triggerButtonRelease()
-                            normX = 0f
-                            normY = 0f
+                            targetX = 0f
+                            targetY = 0f
                             onStickMoved(0f, 0f)
                             break
                         }
@@ -449,7 +474,7 @@ private fun AnalogThumbstick(
             drawCircle(
                 color = XboxColors.Stick.copy(alpha = 0.85f),
                 radius = this.size.minDimension * 0.19f,
-                center = Offset(cx + displayX * travel, cy + normY * travel),
+                center = Offset(cx + displayX * travel, cy + visualY * travel),
             )
         }
         Text(

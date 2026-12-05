@@ -1,5 +1,8 @@
 package com.phonewheel.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.phonewheel.app.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,6 +63,7 @@ import com.phonewheel.app.input.DriveAction
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
 import com.phonewheel.app.input.PedalWidthMode
+import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerPosture
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.input.WheelStyle
@@ -74,11 +81,12 @@ private enum class SettingsTab(
 ) {
     STEERING("Steering", CarIconType.STEERING),
     PEDALS("Pedals & Assists", CarIconType.PEDALS),
-    LAYOUT("Layout & Mapping", CarIconType.SETTINGS),
+    LAYOUT("Layout & Mapping", CarIconType.LAYOUT),
     HAPTICS("Haptics", CarIconType.HAPTICS),
     DISPLAY("Display & UI", CarIconType.DISPLAY),
     CALIBRATION("Calibration", CarIconType.CALIBRATE),
     CONNECTION("Connection", CarIconType.WIFI),
+    ABOUT("About", CarIconType.INFO),
 }
 
 private enum class ConjoinedPosition {
@@ -128,10 +136,38 @@ fun SettingsScreen(
 
     LaunchedEffect(stateHolder) {
         var lastStatsNs = 0L
+        var prevFrameNs = 0L
+        var prevTarget = 0f
+        var seenResetEpoch = stateHolder.steerResetEpoch.get()
+        var isResetEasing = false
         while (true) {
             withFrameNanos { frameNs ->
+                val dtSec = if (prevFrameNs == 0L) 0.016f else ((frameNs - prevFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                prevFrameNs = frameNs
+
                 val target = stateHolder.steerNormalized
-                previewSteerNorm += (target - previewSteerNorm) * 0.45f
+                val delta = kotlin.math.abs(target - prevTarget)
+                val epoch = stateHolder.steerResetEpoch.get()
+                if (epoch != seenResetEpoch) {
+                    seenResetEpoch = epoch
+                    isResetEasing = true
+                }
+                if (isResetEasing && delta > 0.012f && kotlin.math.abs(target) > 0.03f) {
+                    isResetEasing = false
+                }
+                val isActive = !isResetEasing && (delta > 0.0008f || kotlin.math.abs(target) >= 0.02f)
+                previewSteerNorm = SteerMath.lerpWhenInactive(
+                    current = previewSteerNorm,
+                    target = target,
+                    isActiveInput = isActive,
+                    dtSeconds = dtSec,
+                    speed = 10f,
+                    snapEpsilon = 0.0015f,
+                ).also { next ->
+                    if (next == target) isResetEasing = false
+                }
+                prevTarget = target
+
                 if (frameNs - lastStatsNs >= 150_000_000L) {
                     lastStatsNs = frameNs
                     previewRawDeg = stateHolder.lastRawAngleDeg
@@ -584,10 +620,10 @@ fun SettingsScreen(
                             ConjoinedRadioItem(
                                 position = if (idx == 0) ConjoinedPosition.FIRST else ConjoinedPosition.MIDDLE,
                                 title = style.label,
-                                subtitle = if (style == WheelStyle.SPORT) {
-                                    "Detailed sport rim, switch pods, and V-spoke trim"
-                                } else {
-                                    "Clean minimal ring and center hub"
+                                subtitle = when (style) {
+                                    WheelStyle.SPORT -> "Clean vector sport rim, switch pods, and V-spoke trim"
+                                    WheelStyle.REALISTIC -> "Detailed studio-rendered 3D steering wheel"
+                                    WheelStyle.MINIMAL -> "Minimalist ring with 12-o'clock center marker"
                                 },
                                 selected = appSettings.wheelStyle == style,
                                 haptics = haptics,
@@ -925,6 +961,169 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                SettingsTab.ABOUT -> {
+                    val pkgInfo = remember(context) {
+                        runCatching {
+                            @Suppress("DEPRECATION")
+                            context.packageManager.getPackageInfo(context.packageName, 0)
+                        }.getOrNull()
+                    }
+                    val versionLabel = pkgInfo?.versionName ?: "1.2.0"
+                    val openUrl: (String) -> Unit = { url ->
+                        haptics.triggerUiTap()
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: Exception) {
+                        }
+                    }
+
+                    // Brand Identity Card
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = WheelPalette.Surface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = WheelPalette.SurfaceTonal,
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.splash_wheel),
+                                        contentDescription = "Phone Wheel logo",
+                                        modifier = Modifier.size(72.dp),
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Phone Wheel",
+                                    style = TextStyle(
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp,
+                                        color = WheelPalette.TextPrimary,
+                                    ),
+                                )
+                                Text(
+                                    text = "Low-latency Android steering wheel, pedals & virtual Xbox 360 / DualShock 4 controller for PC.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = WheelPalette.TextSecondary,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = WheelPalette.AccentTint,
+                                    ) {
+                                        Text(
+                                            text = "v$versionLabel",
+                                            color = WheelPalette.Accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0x2810B981),
+                                    ) {
+                                        Text(
+                                            text = "MIT License",
+                                            color = Color(0xFF34D399),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SectionLabel("Specifications")
+                    ConjoinedGroup {
+                        AboutSpecRow(
+                            position = ConjoinedPosition.FIRST,
+                            label = "Sensor Sampling",
+                            value = "200 Hz fusion ($sensorName)",
+                        )
+                        AboutSpecRow(
+                            position = ConjoinedPosition.MIDDLE,
+                            label = "Steering Range",
+                            value = "40° to 900° continuous unwrapping",
+                        )
+                        AboutSpecRow(
+                            position = ConjoinedPosition.MIDDLE,
+                            label = "PC Backends",
+                            value = "Xbox 360 (X360) & DualShock 4 (DS4)",
+                        )
+                        AboutSpecRow(
+                            position = ConjoinedPosition.LAST,
+                            label = "Privacy",
+                            value = "Zero ads, zero tracking, local Wi-Fi only",
+                        )
+                    }
+
+                    SectionLabel("Project & source")
+                    ConjoinedGroup {
+                        ConjoinedItem(position = ConjoinedPosition.FIRST) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AboutLinkButton(
+                                    label = "GitHub Repo",
+                                    tintColor = WheelPalette.Accent,
+                                    bgColor = WheelPalette.AccentTint,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { openUrl("https://github.com/theonlyasdk/PhoneWheel") },
+                                )
+                                AboutLinkButton(
+                                    label = "Showcase Site",
+                                    tintColor = WheelPalette.TextPrimary,
+                                    bgColor = WheelPalette.SurfaceTonal,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { openUrl("https://theonlyasdk.github.io/PhoneWheel/") },
+                                )
+                                AboutLinkButton(
+                                    label = "Releases",
+                                    tintColor = Color(0xFF34D399),
+                                    bgColor = Color(0x2410B981),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { openUrl("https://github.com/theonlyasdk/PhoneWheel/releases/latest") },
+                                )
+                            }
+                        }
+                        ConjoinedItem(position = ConjoinedPosition.LAST) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Open Source — MIT License",
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                )
+                                Text(
+                                    text = "Copyright © 2026 theonlyasdk. Free to use, inspect, modify, and redistribute.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = WheelPalette.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1086,6 +1285,63 @@ private fun ConjoinedSwitchItem(
                     onCheckedChange(it)
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun AboutSpecRow(
+    position: ConjoinedPosition,
+    label: String,
+    value: String,
+) {
+    ConjoinedItem(position = position) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                color = WheelPalette.TextPrimary,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = WheelPalette.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutLinkButton(
+    label: String,
+    tintColor: Color,
+    bgColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = tintColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            CarControlIcon(type = CarIconType.EXTERNAL, tint = tintColor, size = 14.dp)
         }
     }
 }

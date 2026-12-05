@@ -1,6 +1,7 @@
 package com.phonewheel.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -17,11 +18,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phonewheel.app.R
 import com.phonewheel.app.input.WheelStyle
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -45,13 +48,24 @@ fun WheelGraphic(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Canvas(
-            modifier = Modifier
-                .size(size)
-                .graphicsLayer {
-                    rotationZ = rotationDegProvider()
-                },
-        ) {
+        if (wheelStyle == WheelStyle.REALISTIC) {
+            Image(
+                painter = painterResource(id = R.drawable.splash_wheel),
+                contentDescription = "Realistic steering wheel",
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        rotationZ = rotationDegProvider()
+                    },
+            )
+        } else {
+            Canvas(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        rotationZ = rotationDegProvider()
+                    },
+            ) {
             val w = this.size.width
             val h = this.size.height
             val cx = w / 2f
@@ -242,6 +256,7 @@ fun WheelGraphic(
                 style = Stroke(width = 1.8.dp.toPx()),
             )
             drawCircle(color = Color(0xFFE4E4E7), radius = 2.dp.toPx(), center = capCenter)
+            }
         }
 
         if (showDegreeReadout) {

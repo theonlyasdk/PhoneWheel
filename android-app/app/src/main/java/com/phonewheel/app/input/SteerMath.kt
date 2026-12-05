@@ -2,6 +2,7 @@ package com.phonewheel.app.input
 
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -33,8 +34,9 @@ enum class PedalWidthMode(val label: String, val widthDp: Int) {
 }
 
 enum class WheelStyle(val label: String) {
-    SPORT("Detailed Sport"),
-    MINIMAL("Minimal Ring"),
+    SPORT("Detailed Vector"),
+    REALISTIC("Realistic 3D"),
+    MINIMAL("Simple Ring"),
 }
 
 data class SteerSettings(
@@ -158,5 +160,26 @@ object SteerMath {
         } else {
             (clamped * 32768f).roundToInt().coerceIn(-32768, 0)
         }
+    }
+
+    /**
+     * Frame-rate independent easing for UI controls returning to their resting value.
+     * While [isActiveInput] is true (actively steering or dragging), returns [target] directly
+     * to avoid introducing any input lag.
+     */
+    fun lerpWhenInactive(
+        current: Float,
+        target: Float,
+        isActiveInput: Boolean,
+        dtSeconds: Float,
+        speed: Float = 16f,
+        snapEpsilon: Float = 0.002f,
+    ): Float {
+        if (isActiveInput) return target
+        val diff = target - current
+        if (abs(diff) <= snapEpsilon) return target
+        val alpha = (1f - exp(-speed * dtSeconds.coerceIn(0.001f, 0.05f))).coerceIn(0f, 1f)
+        val next = current + diff * alpha
+        return if (abs(target - next) <= snapEpsilon) target else next
     }
 }

@@ -58,6 +58,9 @@ object PhoneWheelRuntime {
         private set
 
     @Volatile
+    var hasShownLaunchSplash: Boolean = false
+
+    @Volatile
     private var appContext: Context? = null
 
     @Volatile
@@ -134,6 +137,9 @@ object PhoneWheelRuntime {
     fun recenterNow() {
         val currentWrapped = sensorManager.resetUnwrapToCurrent()
         val cleanOffset = SteerMath.wrapDeltaDeg(currentWrapped)
+        stateHolder.steerNormalized = 0f
+        stateHolder.steerInt16.set(0)
+        stateHolder.markWheelReset()
         updateSteerSettings(steerSettings.copy(centerOffsetDeg = cleanOffset))
         haptics.triggerUiTap()
     }
