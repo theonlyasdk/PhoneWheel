@@ -43,6 +43,7 @@ class SettingsActivity : ComponentActivity() {
                     connectionConfig = PhoneWheelRuntime.connectionConfig,
                     steerSettings = PhoneWheelRuntime.steerSettings,
                     appSettings = PhoneWheelRuntime.appSettings,
+                    layoutConfig = PhoneWheelRuntime.customLayoutConfig,
                     sensorName = PhoneWheelRuntime.sensorManager.sensorName,
                     onUpdateSteerSettings = { updated ->
                         val flipChanged = updated.flipLandscape != PhoneWheelRuntime.steerSettings.flipLandscape
@@ -53,6 +54,19 @@ class SettingsActivity : ComponentActivity() {
                     },
                     onUpdateAppSettings = { updated ->
                         PhoneWheelRuntime.updateAppSettings(updated)
+                    },
+                    onUpdateButtonMapping = { slot, action ->
+                        PhoneWheelRuntime.updateButtonMapping(slot, action)
+                    },
+                    onResetButtonMappings = {
+                        PhoneWheelRuntime.resetButtonMappings()
+                    },
+                    onLaunchLayoutEditor = {
+                        PhoneWheelRuntime.startLayoutEditor()
+                        finishWithTransition()
+                    },
+                    onResetLayoutOffsets = {
+                        PhoneWheelRuntime.resetLayoutOffsets()
                     },
                     onRecenterWheel = {
                         PhoneWheelRuntime.recenterNow()

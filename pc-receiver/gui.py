@@ -103,6 +103,17 @@ class PhoneWheelGui:
 
         self.root = tk.Tk()
         self.root.title("Phone Wheel Receiver")
+        meipass = getattr(sys, "_MEIPASS", None)
+        for ico_cand in (
+            ([Path(meipass) / "assets" / "phonewheel.ico"] if meipass else [])
+            + [Path(__file__).resolve().parent / "assets" / "phonewheel.ico"]
+        ):
+            if ico_cand.exists():
+                try:
+                    self.root.iconbitmap(default=str(ico_cand))
+                    break
+                except Exception:
+                    pass
         self.root.geometry("1040x640")
         self.root.minsize(920, 580)
         self.root.configure(bg=BG)
@@ -1024,7 +1035,7 @@ class PhoneWheelGui:
                 self.status_lbl.configure(text=self.worker.bind_error, fg=WARN_FG)
             elif self.worker.driver_error:
                 self.status_lbl.configure(
-                    text="Monitor-only mode (click Install ViGEmBus above for Xbox 360 output)",
+                    text="Monitor-only mode (click Install ViGEmBus above for Xbox 360 or PS4 output)",
                     fg=WARN_FG,
                 )
             else:

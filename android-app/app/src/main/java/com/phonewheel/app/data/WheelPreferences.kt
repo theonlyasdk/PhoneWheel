@@ -3,6 +3,7 @@ package com.phonewheel.app.data
 import android.content.Context
 import androidx.core.content.edit
 import com.phonewheel.app.input.AppSettings
+import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
 import com.phonewheel.app.input.PedalWidthMode
@@ -122,6 +123,22 @@ class WheelPreferences(context: Context) {
             putString("pedal_width", a.pedalWidth.name)
             putInt("send_hz", a.sendRateHz)
             putBoolean("vol_recenter", a.volumeKeyRecenter)
+        }
+    }
+
+    fun loadCustomLayout(): CustomLayoutConfig {
+        val offsetsRaw = prefs.getString("layout_offsets", "").orEmpty()
+        val mappingsRaw = prefs.getString("button_mappings", "").orEmpty()
+        return CustomLayoutConfig(
+            offsets = CustomLayoutConfig.parseOffsets(offsetsRaw),
+            buttonMappings = CustomLayoutConfig.parseMappings(mappingsRaw),
+        )
+    }
+
+    fun saveCustomLayout(layout: CustomLayoutConfig) {
+        prefs.edit {
+            putString("layout_offsets", CustomLayoutConfig.serializeOffsets(layout.offsets))
+            putString("button_mappings", CustomLayoutConfig.serializeMappings(layout.buttonMappings))
         }
     }
 }

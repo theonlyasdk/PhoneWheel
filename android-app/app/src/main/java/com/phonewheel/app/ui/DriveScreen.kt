@@ -1,8 +1,10 @@
 package com.phonewheel.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -34,13 +37,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonewheel.app.haptics.HapticController
 import com.phonewheel.app.input.AppSettings
+import com.phonewheel.app.input.ControlSlotId
+import com.phonewheel.app.input.CustomLayoutConfig
+import com.phonewheel.app.input.DriveAction
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.protocol.WheelPacket
@@ -52,17 +60,8 @@ import kotlin.math.roundToInt
 private object ControlColors {
     val Brake = Color(0xFFEF4444)
     val Gas = Color(0xFF10B981)
-    val Clutch = Color(0xFFA855F7)
-    val Horn = Color(0xFFEAB308)
-    val Lights = Color(0xFF06B6D4)
-    val Shift = Color(0xFF3B82F6)
-    val Camera = Color(0xFF6366F1)
-    val Handbrake = Color(0xFFF59E0B)
-    val Lock = Color(0xFFFB923C)
-    val Engine = Color(0xFF10B981)
-    val Exit = Color(0xFFEF4444)
-    val Menu = Color(0xFF14B8A6)
     val Settings = Color(0xFF64748B)
+    val Handbrake = Color(0xFFF59E0B)
 }
 
 @Composable
@@ -71,8 +70,13 @@ fun DriveScreen(
     haptics: HapticController,
     steerSettings: SteerSettings,
     appSettings: AppSettings,
+    layoutConfig: CustomLayoutConfig,
+    isEditingLayout: Boolean,
     hasLocalNetworkPermission: Boolean,
     onRequestLocalNetwork: () -> Unit,
+    onMoveControl: (ControlSlotId, Float, Float) -> Unit,
+    onFinishEditingLayout: () -> Unit,
+    onResetLayoutOffsets: () -> Unit,
     onSwitchToGamepad: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -86,12 +90,12 @@ fun DriveScreen(
     var uiErr by remember { mutableStateOf<String?>(null) }
     var handbrakeLatched by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
     LaunchedEffect(stateHolder) {
         var lastTextUpdateNs = 0L
         while (true) {
             withFrameNanos { frameNs ->
-                // Smooth visual chase at full display refresh rate
                 val targetNorm = stateHolder.steerNormalized
                 uiSteerNorm += (targetNorm - uiSteerNorm) * 0.45f
                 uiGasFrac = stateHolder.gasUint8.get() / 255f
@@ -112,42 +116,26 @@ fun DriveScreen(
     val displayTurnDeg = uiSteerNorm * maxHalfDeg
     val pedalWidth = appSettings.pedalWidth.widthDp.dp
 
-    val brakePedal: @Composable () -> Unit = {
-        AnalogPedal(
-            label = "Brake",
-            fillFraction = uiBrakeFrac,
-            tintColor = ControlColors.Brake,
-            haptics = haptics,
-            onValueChanged = { rawFrac ->
-                val shaped = SteerMath.shapePedalFraction(rawFrac, appSettings.pedalCurveExponent, 100)
-                stateHolder.brakeUint8.set((shaped * 255f).roundToInt().coerceIn(0, 255))
-            },
-            modifier = Modifier
-                .width(pedalWidth)
-                .fillMaxHeight()
-                .systemGestureExclusion(),
-        )
-    }
-
-    val gasPedal: @Composable () -> Unit = {
-        AnalogPedal(
-            label = "Gas",
-            fillFraction = uiGasFrac,
-            tintColor = ControlColors.Gas,
-            haptics = haptics,
-            onValueChanged = { rawFrac ->
-                val shaped = SteerMath.shapePedalFraction(
-                    rawFrac,
-                    appSettings.pedalCurveExponent,
-                    appSettings.maxGasPercent,
-                )
-                stateHolder.gasUint8.set((shaped * 255f).roundToInt().coerceIn(0, 255))
-            },
-            modifier = Modifier
-                .width(pedalWidth)
-                .fillMaxHeight()
-                .systemGestureExclusion(),
-        )
+    @Composable
+    fun slotOffsetModifier(slot: ControlSlotId, base: Modifier = Modifier): Modifier {
+        val off = layoutConfig.offsetFor(slot)
+        val moved = base.offset {
+            IntOffset(off.xDp.dp.roundToPx(), off.yDp.dp.roundToPx())
+        }
+        return if (!isEditingLayout) {
+            moved
+        } else {
+            moved
+                .border(1.dp, WheelPalette.Accent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                .pointerInput(slot) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        with(density) {
+                            onMoveControl(slot, dragAmount.x.toDp().value, dragAmount.y.toDp().value)
+                        }
+                    }
+                }
+        }
     }
 
     val triggerShift: (Int, Boolean) -> Unit = { dir, pressed ->
@@ -160,6 +148,104 @@ fun DriveScreen(
             }
         } else {
             stateHolder.shiftState.set(if (pressed) dir else 0)
+        }
+    }
+
+    @Composable
+    fun renderSlotButton(slot: ControlSlotId, minWidth: Dp = 92.dp) {
+        val action = layoutConfig.actionFor(slot)
+        if (action == DriveAction.DISABLED && !isEditingLayout) {
+            Box(modifier = Modifier.sizeIn(minWidth = minWidth, minHeight = 48.dp))
+            return
+        }
+        val wrapMod = slotOffsetModifier(slot)
+        Box(modifier = wrapMod) {
+            if (isEditingLayout) {
+                StaticPreviewButton(label = action.label, icon = action.icon, tintColor = action.tintColor, minWidth = minWidth)
+            } else if (action.isLatch) {
+                TapControlButton(
+                    label = if (handbrakeLatched) "Locked" else action.label,
+                    icon = action.icon,
+                    tintColor = action.tintColor,
+                    haptics = haptics,
+                    active = handbrakeLatched,
+                    minWidth = minWidth,
+                    onClick = {
+                        handbrakeLatched = stateHolder.toggleButtonBit(action.bitMask)
+                    },
+                )
+            } else {
+                val isExitConfirm = action == DriveAction.EXIT_CAR && appSettings.exitHoldConfirm
+                MomentaryControlButton(
+                    label = if (isExitConfirm) "Hold Exit" else action.label,
+                    icon = action.icon,
+                    tintColor = action.tintColor,
+                    haptics = haptics,
+                    holdDelayMs = if (isExitConfirm) 350L else 0L,
+                    minWidth = minWidth,
+                    onPressedChanged = { pressed ->
+                        if (action.shiftDir != 0) {
+                            triggerShift(action.shiftDir, pressed)
+                        } else if (action.bitMask != 0) {
+                            stateHolder.setButtonPressed(action.bitMask, pressed)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    val brakePedal: @Composable () -> Unit = {
+        Box(
+            modifier = slotOffsetModifier(
+                ControlSlotId.BRAKE_PEDAL,
+                Modifier
+                    .width(pedalWidth)
+                    .fillMaxHeight()
+                    .systemGestureExclusion(),
+            ),
+        ) {
+            AnalogPedal(
+                label = "Brake",
+                fillFraction = uiBrakeFrac,
+                tintColor = ControlColors.Brake,
+                haptics = haptics,
+                enabled = !isEditingLayout,
+                onValueChanged = { rawFrac ->
+                    val shaped = SteerMath.shapePedalFraction(rawFrac, appSettings.pedalCurveExponent, 100)
+                    stateHolder.brakeUint8.set((shaped * 255f).roundToInt().coerceIn(0, 255))
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
+    val gasPedal: @Composable () -> Unit = {
+        Box(
+            modifier = slotOffsetModifier(
+                ControlSlotId.GAS_PEDAL,
+                Modifier
+                    .width(pedalWidth)
+                    .fillMaxHeight()
+                    .systemGestureExclusion(),
+            ),
+        ) {
+            AnalogPedal(
+                label = "Gas",
+                fillFraction = uiGasFrac,
+                tintColor = ControlColors.Gas,
+                haptics = haptics,
+                enabled = !isEditingLayout,
+                onValueChanged = { rawFrac ->
+                    val shaped = SteerMath.shapePedalFraction(
+                        rawFrac,
+                        appSettings.pedalCurveExponent,
+                        appSettings.maxGasPercent,
+                    )
+                    stateHolder.gasUint8.set((shaped * 255f).roundToInt().coerceIn(0, 255))
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 
@@ -188,64 +274,86 @@ fun DriveScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!hasLocalNetworkPermission) {
-                        TapControlButton(
-                            label = "Allow LAN",
-                            icon = CarIconType.WIFI,
-                            tintColor = ControlColors.Handbrake,
-                            haptics = haptics,
-                            active = true,
-                            onClick = onRequestLocalNetwork,
-                        )
-                    } else if (appSettings.showTelemetryBar) {
-                        val rttText = if (uiRttMs >= 0) "${uiRttMs} ms" else "-- ms"
-                        val statusText = when {
-                            uiErr != null -> "Error: $uiErr"
-                            uiAckFresh -> "Connected · $uiHz Hz · $rttText"
-                            else -> "Waiting PC · $uiHz Hz tx · -- ms"
-                        }
+                    if (isEditingLayout) {
                         Text(
-                            text = statusText,
+                            text = "Drag any control to move",
                             style = TextStyle(
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 13.sp,
-                                fontFeatureSettings = "tnum",
-                                color = if (uiAckFresh) WheelPalette.TextPrimary else WheelPalette.TextSecondary,
+                                color = WheelPalette.Accent,
                             ),
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TapControlButton(
+                                label = "Reset",
+                                icon = CarIconType.CALIBRATE,
+                                tintColor = ControlColors.Settings,
+                                haptics = haptics,
+                                minWidth = 76.dp,
+                                onClick = onResetLayoutOffsets,
+                            )
+                            TapControlButton(
+                                label = "Done",
+                                icon = CarIconType.SETTINGS,
+                                tintColor = WheelPalette.Accent,
+                                haptics = haptics,
+                                active = true,
+                                minWidth = 76.dp,
+                                onClick = onFinishEditingLayout,
+                            )
+                        }
                     } else {
-                        Box(modifier = Modifier.width(1.dp))
-                    }
+                        if (!hasLocalNetworkPermission) {
+                            TapControlButton(
+                                label = "Allow LAN",
+                                icon = CarIconType.WIFI,
+                                tintColor = ControlColors.Handbrake,
+                                haptics = haptics,
+                                active = true,
+                                onClick = onRequestLocalNetwork,
+                            )
+                        } else if (appSettings.showTelemetryBar) {
+                            val rttText = if (uiRttMs >= 0) "${uiRttMs} ms" else "-- ms"
+                            val statusText = when {
+                                uiErr != null -> "Error: $uiErr"
+                                uiAckFresh -> "Connected · $uiHz Hz · $rttText"
+                                else -> "Waiting PC · $uiHz Hz tx · -- ms"
+                            }
+                            Text(
+                                text = statusText,
+                                style = TextStyle(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = if (uiAckFresh) WheelPalette.TextPrimary else WheelPalette.TextSecondary,
+                                ),
+                            )
+                        } else {
+                            Box(modifier = Modifier.width(1.dp))
+                        }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TapControlButton(
-                            label = "Gamepad",
-                            icon = CarIconType.PEDALS,
-                            tintColor = WheelPalette.Accent,
-                            haptics = haptics,
-                            active = true,
-                            minWidth = 76.dp,
-                            onClick = onSwitchToGamepad,
-                        )
-                        MomentaryControlButton(
-                            label = "Menu",
-                            icon = CarIconType.MENU,
-                            tintColor = ControlColors.Menu,
-                            haptics = haptics,
-                            minWidth = 68.dp,
-                            onPressedChanged = { pressed ->
-                                stateHolder.setButtonPressed(WheelPacket.BTN_MENU, pressed)
-                            },
-                        )
-                        TapControlButton(
-                            label = "Settings",
-                            icon = CarIconType.SETTINGS,
-                            tintColor = ControlColors.Settings,
-                            haptics = haptics,
-                            minWidth = 76.dp,
-                            onClick = onOpenSettings,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TapControlButton(
+                                label = "Gamepad",
+                                icon = CarIconType.PEDALS,
+                                tintColor = WheelPalette.Accent,
+                                haptics = haptics,
+                                active = true,
+                                minWidth = 76.dp,
+                                onClick = onSwitchToGamepad,
+                            )
+                            renderSlotButton(ControlSlotId.TOP_MENU, minWidth = 68.dp)
+                            TapControlButton(
+                                label = "Settings",
+                                icon = CarIconType.SETTINGS,
+                                tintColor = ControlColors.Settings,
+                                haptics = haptics,
+                                minWidth = 76.dp,
+                                onClick = onOpenSettings,
+                            )
+                        }
                     }
                 }
 
@@ -260,70 +368,28 @@ fun DriveScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MomentaryControlButton(
-                            label = "Clutch",
-                            icon = CarIconType.CLUTCH,
-                            tintColor = ControlColors.Clutch,
-                            haptics = haptics,
-                            onPressedChanged = { pressed ->
-                                stateHolder.setButtonPressed(WheelPacket.BTN_CLUTCH, pressed)
-                            },
-                        )
-                        MomentaryControlButton(
-                            label = "Horn",
-                            icon = CarIconType.HORN,
-                            tintColor = ControlColors.Horn,
-                            haptics = haptics,
-                            onPressedChanged = { pressed ->
-                                stateHolder.setButtonPressed(WheelPacket.BTN_HORN, pressed)
-                            },
-                        )
-                        MomentaryControlButton(
-                            label = "Lights",
-                            icon = CarIconType.LIGHTS,
-                            tintColor = ControlColors.Lights,
-                            haptics = haptics,
-                            onPressedChanged = { pressed ->
-                                stateHolder.setButtonPressed(WheelPacket.BTN_LIGHTS, pressed)
-                            },
-                        )
+                        renderSlotButton(ControlSlotId.LEFT_1)
+                        renderSlotButton(ControlSlotId.LEFT_2)
+                        renderSlotButton(ControlSlotId.LEFT_3)
                     }
 
-                    WheelGraphic(
-                        rotationDegProvider = { uiSteerNorm * maxHalfDeg },
-                        displayAngleDeg = displayTurnDeg,
-                        showDegreeReadout = appSettings.showDegreeReadout,
-                        wheelStyle = appSettings.wheelStyle,
-                        size = 152.dp,
-                    )
+                    Box(modifier = slotOffsetModifier(ControlSlotId.WHEEL)) {
+                        WheelGraphic(
+                            rotationDegProvider = { uiSteerNorm * maxHalfDeg },
+                            displayAngleDeg = displayTurnDeg,
+                            showDegreeReadout = appSettings.showDegreeReadout,
+                            wheelStyle = appSettings.wheelStyle,
+                            size = 152.dp,
+                        )
+                    }
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MomentaryControlButton(
-                            label = "Shift +",
-                            icon = CarIconType.SHIFT_UP,
-                            tintColor = ControlColors.Shift,
-                            haptics = haptics,
-                            onPressedChanged = { pressed -> triggerShift(1, pressed) },
-                        )
-                        MomentaryControlButton(
-                            label = "Shift -",
-                            icon = CarIconType.SHIFT_DOWN,
-                            tintColor = ControlColors.Shift,
-                            haptics = haptics,
-                            onPressedChanged = { pressed -> triggerShift(-1, pressed) },
-                        )
-                        MomentaryControlButton(
-                            label = "Camera",
-                            icon = CarIconType.CAMERA,
-                            tintColor = ControlColors.Camera,
-                            haptics = haptics,
-                            onPressedChanged = { pressed ->
-                                stateHolder.setButtonPressed(WheelPacket.BTN_CAMERA, pressed)
-                            },
-                        )
+                        renderSlotButton(ControlSlotId.RIGHT_1)
+                        renderSlotButton(ControlSlotId.RIGHT_2)
+                        renderSlotButton(ControlSlotId.RIGHT_3)
                     }
                 }
 
@@ -332,48 +398,38 @@ fun DriveScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MomentaryControlButton(
-                        label = "Handbrake",
-                        icon = CarIconType.HANDBRAKE,
-                        tintColor = ControlColors.Handbrake,
-                        haptics = haptics,
-                        onPressedChanged = { pressed ->
-                            stateHolder.setButtonPressed(WheelPacket.BTN_HANDBRAKE, pressed)
-                        },
-                    )
-                    TapControlButton(
-                        label = if (handbrakeLatched) "Locked" else "Lock",
-                        icon = CarIconType.LOCK,
-                        tintColor = ControlColors.Lock,
-                        haptics = haptics,
-                        active = handbrakeLatched,
-                        onClick = {
-                            handbrakeLatched = stateHolder.toggleButtonBit(WheelPacket.BTN_HANDBRAKE_LOCK)
-                        },
-                    )
-                    MomentaryControlButton(
-                        label = "Engine",
-                        icon = CarIconType.ENGINE,
-                        tintColor = ControlColors.Engine,
-                        haptics = haptics,
-                        onPressedChanged = { pressed ->
-                            stateHolder.setButtonPressed(WheelPacket.BTN_ENGINE, pressed)
-                        },
-                    )
-                    MomentaryControlButton(
-                        label = if (appSettings.exitHoldConfirm) "Hold Exit" else "Exit",
-                        icon = CarIconType.EXIT_CAR,
-                        tintColor = ControlColors.Exit,
-                        haptics = haptics,
-                        holdDelayMs = if (appSettings.exitHoldConfirm) 350L else 0L,
-                        onPressedChanged = { pressed ->
-                            stateHolder.setButtonPressed(WheelPacket.BTN_EXIT_CAR, pressed)
-                        },
-                    )
+                    renderSlotButton(ControlSlotId.BOTTOM_1)
+                    renderSlotButton(ControlSlotId.BOTTOM_2)
+                    renderSlotButton(ControlSlotId.BOTTOM_3)
+                    renderSlotButton(ControlSlotId.BOTTOM_4)
                 }
             }
 
             if (appSettings.swapPedals) brakePedal() else gasPedal()
+        }
+    }
+}
+
+@Composable
+private fun StaticPreviewButton(
+    label: String,
+    icon: CarIconType,
+    tintColor: Color,
+    minWidth: Dp,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Surface(
+        modifier = Modifier.sizeIn(minWidth = minWidth, minHeight = 48.dp),
+        color = tintColor.copy(alpha = 0.14f),
+        shape = shape,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CarControlIcon(type = icon, tint = tintColor, size = 15.dp)
+            Text(text = label, color = WheelPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -384,42 +440,49 @@ private fun AnalogPedal(
     fillFraction: Float,
     tintColor: Color,
     haptics: HapticController,
+    enabled: Boolean,
     onValueChanged: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var heightPx by remember { mutableIntStateOf(1) }
     val shape = RoundedCornerShape(14.dp)
 
+    val touchMod = if (!enabled) {
+        Modifier
+    } else {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                haptics.triggerButtonPress()
+                val initial = (1f - (down.position.y / heightPx.toFloat())).coerceIn(0f, 1f)
+                onValueChanged(initial)
+
+                var activeId = down.id
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == activeId }
+                        ?: event.changes.firstOrNull { it.pressed }
+                    if (change == null || !change.pressed || event.type == PointerEventType.Release) {
+                        haptics.triggerButtonRelease()
+                        onValueChanged(0f)
+                        break
+                    }
+                    activeId = change.id
+                    change.consume()
+                    val frac = (1f - (change.position.y / heightPx.toFloat())).coerceIn(0f, 1f)
+                    onValueChanged(frac)
+                }
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(shape)
             .background(tintColor.copy(alpha = 0.08f))
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    haptics.triggerButtonPress()
-                    val initial = (1f - (down.position.y / heightPx.toFloat())).coerceIn(0f, 1f)
-                    onValueChanged(initial)
-
-                    var activeId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == activeId }
-                            ?: event.changes.firstOrNull { it.pressed }
-                        if (change == null || !change.pressed || event.type == PointerEventType.Release) {
-                            haptics.triggerButtonRelease()
-                            onValueChanged(0f)
-                            break
-                        }
-                        activeId = change.id
-                        change.consume()
-                        val frac = (1f - (change.position.y / heightPx.toFloat())).coerceIn(0f, 1f)
-                        onValueChanged(frac)
-                    }
-                }
-            },
+            .then(touchMod),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Box(

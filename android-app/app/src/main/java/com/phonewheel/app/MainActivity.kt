@@ -71,8 +71,13 @@ class MainActivity : ComponentActivity() {
                                 haptics = PhoneWheelRuntime.haptics,
                                 steerSettings = PhoneWheelRuntime.steerSettings,
                                 appSettings = PhoneWheelRuntime.appSettings,
+                                layoutConfig = PhoneWheelRuntime.customLayoutConfig,
+                                isEditingLayout = PhoneWheelRuntime.isEditingLayout,
                                 hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
                                 onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
+                                onMoveControl = { slot, dx, dy -> PhoneWheelRuntime.moveControlSlot(slot, dx, dy) },
+                                onFinishEditingLayout = { PhoneWheelRuntime.finishLayoutEditor() },
+                                onResetLayoutOffsets = { PhoneWheelRuntime.resetLayoutOffsets() },
                                 onSwitchToGamepad = { PhoneWheelRuntime.switchGamepadMode(true) },
                                 onOpenSettings = { openSettingsActivity() },
                             )

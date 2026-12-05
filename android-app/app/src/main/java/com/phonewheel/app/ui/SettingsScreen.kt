@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.sp
 import com.phonewheel.app.data.ConnectionConfig
 import com.phonewheel.app.haptics.HapticController
 import com.phonewheel.app.input.AppSettings
+import com.phonewheel.app.input.ControlSlotId
+import com.phonewheel.app.input.CustomLayoutConfig
+import com.phonewheel.app.input.DriveAction
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
 import com.phonewheel.app.input.PedalWidthMode
@@ -71,6 +74,7 @@ private enum class SettingsTab(
 ) {
     STEERING("Steering", CarIconType.STEERING),
     PEDALS("Pedals & Assists", CarIconType.PEDALS),
+    LAYOUT("Layout & Mapping", CarIconType.SETTINGS),
     HAPTICS("Haptics", CarIconType.HAPTICS),
     DISPLAY("Display & UI", CarIconType.DISPLAY),
     CALIBRATION("Calibration", CarIconType.CALIBRATE),
@@ -98,9 +102,14 @@ fun SettingsScreen(
     connectionConfig: ConnectionConfig,
     steerSettings: SteerSettings,
     appSettings: AppSettings,
+    layoutConfig: CustomLayoutConfig,
     sensorName: String,
     onUpdateSteerSettings: (SteerSettings) -> Unit,
     onUpdateAppSettings: (AppSettings) -> Unit,
+    onUpdateButtonMapping: (ControlSlotId, DriveAction) -> Unit,
+    onResetButtonMappings: () -> Unit,
+    onLaunchLayoutEditor: () -> Unit,
+    onResetLayoutOffsets: () -> Unit,
     onRecenterWheel: () -> Unit,
     onSaveConnection: (ConnectionConfig) -> Unit,
     onBackToDrive: () -> Unit,
@@ -373,6 +382,122 @@ fun SettingsScreen(
                                 onUpdateAppSettings(appSettings.copy(volumeKeyRecenter = it))
                             },
                         )
+                    }
+                }
+
+                SettingsTab.LAYOUT -> {
+                    SectionLabel("Control positions")
+                    ConjoinedGroup {
+                        ConjoinedItem(position = ConjoinedPosition.SINGLE) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        haptics.triggerButtonPress()
+                                        onLaunchLayoutEditor()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = WheelPalette.AccentTint,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Drag & move controls",
+                                            color = WheelPalette.Accent,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        haptics.triggerUiTap()
+                                        onResetLayoutOffsets()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = WheelPalette.SurfaceTonal,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Reset positions",
+                                            color = WheelPalette.TextPrimary,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SectionLabel("Button slot mappings (tap to cycle)")
+                    ConjoinedGroup {
+                        val slots = CustomLayoutConfig.mappableSlots
+                        val allActions = DriveAction.entries
+                        slots.forEachIndexed { idx, slot ->
+                            val current = layoutConfig.actionFor(slot)
+                            val pos = when (idx) {
+                                0 -> ConjoinedPosition.FIRST
+                                else -> ConjoinedPosition.MIDDLE
+                            }
+                            ConjoinedItem(
+                                position = pos,
+                                onClick = {
+                                    haptics.triggerUiTap()
+                                    val nextIdx = (allActions.indexOf(current) + 1) % allActions.size
+                                    onUpdateButtonMapping(slot, allActions[nextIdx])
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(slot.label, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = current.tintColor.copy(alpha = 0.16f),
+                                    ) {
+                                        Text(
+                                            text = current.label,
+                                            color = current.tintColor,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        ConjoinedItem(position = ConjoinedPosition.LAST) {
+                            Surface(
+                                onClick = {
+                                    haptics.triggerUiTap()
+                                    onResetButtonMappings()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = WheelPalette.SurfaceTonal,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "Reset button mappings",
+                                        color = WheelPalette.TextPrimary,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

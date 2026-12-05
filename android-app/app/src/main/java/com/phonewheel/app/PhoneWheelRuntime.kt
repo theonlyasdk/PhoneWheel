@@ -12,6 +12,10 @@ import com.phonewheel.app.data.ConnectionConfig
 import com.phonewheel.app.data.WheelPreferences
 import com.phonewheel.app.haptics.HapticController
 import com.phonewheel.app.input.AppSettings
+import com.phonewheel.app.input.ControlOffset
+import com.phonewheel.app.input.ControlSlotId
+import com.phonewheel.app.input.CustomLayoutConfig
+import com.phonewheel.app.input.DriveAction
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.net.UdpDiscovery
@@ -48,6 +52,10 @@ object PhoneWheelRuntime {
         private set
     var gamepadGyroLeftStick by mutableStateOf(false)
         private set
+    var customLayoutConfig by mutableStateOf(CustomLayoutConfig())
+        private set
+    var isEditingLayout by mutableStateOf(false)
+        private set
 
     @Volatile
     private var appContext: Context? = null
@@ -71,6 +79,7 @@ object PhoneWheelRuntime {
         connectionConfig = prefs.loadConnection()
         steerSettings = prefs.loadSteerSettings()
         appSettings = prefs.loadAppSettings()
+        customLayoutConfig = prefs.loadCustomLayout()
 
         stateHolder.steerSettings = steerSettings
         stateHolder.appSettings = appSettings
@@ -140,6 +149,52 @@ object PhoneWheelRuntime {
     fun setGamepadGyroStick(enabled: Boolean) {
         gamepadGyroLeftStick = enabled
         stateHolder.gamepadGyroLeftStick = enabled
+        haptics.triggerUiTap()
+    }
+
+    fun startLayoutEditor() {
+        isGamepadMode = false
+        stateHolder.isGamepadMode = false
+        stateHolder.resetControls()
+        isEditingLayout = true
+    }
+
+    fun finishLayoutEditor() {
+        isEditingLayout = false
+    }
+
+    fun moveControlSlot(slot: ControlSlotId, deltaXDp: Float, deltaYDp: Float) {
+        val current = customLayoutConfig.offsetFor(slot)
+        val nextOffset = ControlOffset(
+            xDp = (current.xDp + deltaXDp).coerceIn(-400f, 400f),
+            yDp = (current.yDp + deltaYDp).coerceIn(-250f, 250f),
+        )
+        val updated = customLayoutConfig.copy(
+            offsets = customLayoutConfig.offsets + (slot to nextOffset),
+        )
+        customLayoutConfig = updated
+        prefs.saveCustomLayout(updated)
+    }
+
+    fun updateButtonMapping(slot: ControlSlotId, action: DriveAction) {
+        val updated = customLayoutConfig.copy(
+            buttonMappings = customLayoutConfig.buttonMappings + (slot to action),
+        )
+        customLayoutConfig = updated
+        prefs.saveCustomLayout(updated)
+    }
+
+    fun resetLayoutOffsets() {
+        val updated = customLayoutConfig.copy(offsets = emptyMap())
+        customLayoutConfig = updated
+        prefs.saveCustomLayout(updated)
+        haptics.triggerUiTap()
+    }
+
+    fun resetButtonMappings() {
+        val updated = customLayoutConfig.copy(buttonMappings = CustomLayoutConfig.defaultButtonMappings())
+        customLayoutConfig = updated
+        prefs.saveCustomLayout(updated)
         haptics.triggerUiTap()
     }
 
