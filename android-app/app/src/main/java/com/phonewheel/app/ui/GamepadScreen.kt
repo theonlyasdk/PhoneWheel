@@ -462,12 +462,13 @@ private fun AnalogThumbstick(
             },
         contentAlignment = Alignment.Center,
     ) {
+        val stickTrackColor = WheelPalette.SurfaceTonal
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val travel = this.size.minDimension * 0.28f
             drawCircle(
-                color = WheelPalette.SurfaceTonal,
+                color = stickTrackColor,
                 radius = this.size.minDimension * 0.44f,
                 center = Offset(cx, cy),
             )

@@ -118,7 +118,9 @@ fun ManualHShifter(
         }
     }
 
-    val knobStrokeColor = Color(0xFFF4F4F5)
+    val bgColor = WheelPalette.Background
+    val textPrimary = WheelPalette.TextPrimary
+    val knobStrokeColor = textPrimary
 
     Box(
         modifier = modifier
@@ -301,7 +303,7 @@ fun ManualHShifter(
             val padY = pocketRadius + 5.dp.toPx()
             val cy = size.height / 2f
             val halfH = ((size.height - padY * 2f) / 2f).coerceAtLeast(1f)
-            val lineColor = Color(0x45FFFFFF)
+            val lineColor = textPrimary.copy(alpha = 0.27f)
             val lineStroke = 2.dp.toPx()
             val ringStroke = 2.dp.toPx()
 
@@ -343,12 +345,12 @@ fun ManualHShifter(
                     val g = gearCount.gateAt(c, isTop) ?: continue
                     val center = Offset(colXs[c], if (isTop) cy - halfH else cy + halfH)
                     drawCircle(
-                        color = WheelPalette.Background,
+                        color = bgColor,
                         radius = pocketRadius,
                         center = center,
                     )
                     drawCircle(
-                        color = Color(0x48FFFFFF),
+                        color = textPrimary.copy(alpha = 0.28f),
                         radius = pocketRadius,
                         center = center,
                         style = Stroke(width = ringStroke),
@@ -356,7 +358,7 @@ fun ManualHShifter(
                     val measured = textMeasurer.measure(
                         text = formatGearLabel(g),
                         style = gateLabelStyle.copy(
-                            color = Color(0xA8FFFFFF),
+                            color = textPrimary.copy(alpha = 0.66f),
                         ),
                     )
                     drawText(
@@ -376,7 +378,7 @@ fun ManualHShifter(
             val knobRadius = pocketRadius + 2.5.dp.toPx()
 
             drawCircle(
-                color = WheelPalette.Background,
+                color = bgColor,
                 radius = knobRadius,
                 center = knobCenter,
             )

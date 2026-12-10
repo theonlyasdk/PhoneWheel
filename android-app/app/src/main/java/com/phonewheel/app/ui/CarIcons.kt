@@ -33,6 +33,7 @@ enum class CarIconType {
     DISPLAY,
     INFO,
     EXTERNAL,
+    PRESETS,
 }
 
 /** Official Lucide stroke icons (imported from lucide-static SVG as Android Vector Drawables). */
@@ -66,6 +67,7 @@ fun CarControlIcon(
         CarIconType.DISPLAY -> R.drawable.ic_lucide_display
         CarIconType.INFO -> R.drawable.ic_lucide_info
         CarIconType.EXTERNAL -> R.drawable.ic_lucide_external
+        CarIconType.PRESETS -> R.drawable.ic_lucide_presets
     }
 
     Icon(

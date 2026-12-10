@@ -24,6 +24,7 @@ from gamepad_backend import (
     create_backend,
     send_windows_key,
 )
+from presets import DEFAULT_PRESETS_PATH, PresetManager
 from protocol import decode_packet, derive_token, is_newer_seq
 
 DEFAULT_MANUAL_KEY_MAP: dict[str, str] = {
@@ -173,6 +174,9 @@ class ReceiverSnapshot:
     manual_gear: int = 0
     manual_gear_count: int = 6
     manual_output_mode: str = "seq_pulse"
+    active_preset_id: str = "builtin_arcade"
+    active_preset_name: str = "Arcade / GTA"
+    presets_version: int = 0
 
 
 class ManualGearTranslator:
@@ -393,6 +397,7 @@ class ReceiverWorker:
         x360_button_map: dict[str, str] | None = None,
         manual_output_mode: str = "seq_pulse",
         manual_key_map: dict[str, str] | None = None,
+        presets_path: Path = DEFAULT_PRESETS_PATH,
     ) -> None:
         self.port = port
         self.backend_name = backend_name
@@ -403,6 +408,15 @@ class ReceiverWorker:
             output_mode=manual_output_mode,
             key_map=manual_key_map,
         )
+        self.preset_manager = PresetManager(
+            presets_path=presets_path,
+            initial_backend=backend_name,
+            initial_x360_map=x360_button_map,
+            initial_manual_mode=self.gear_translator.output_mode,
+            initial_manual_keys=self.gear_translator.key_map,
+        )
+        self._presets_version = 1
+        active_p = self.preset_manager.get_active_preset()
         self.lan_ips = get_lan_ipv4_addresses()
         self.warnings = detect_conflicting_virtual_devices()
         self.driver_error: str | None = None
@@ -414,11 +428,17 @@ class ReceiverWorker:
         self._snapshot = ReceiverSnapshot(
             backend_name=backend_name,
             manual_output_mode=self.gear_translator.output_mode,
+            active_preset_id=str(active_p.get("id", "builtin_arcade")),
+            active_preset_name=str(active_p.get("name", "Arcade / GTA")),
+            presets_version=self._presets_version,
         )
         self._high_res = False
         self._backend: GamepadBackend | None = None
         self._session: ReceiverSession | None = None
         self._sock: socket.socket | None = None
+        self._apply_pc_mapping_from_preset(active_p)
+        if self.backend_name == "monitor":
+            self._snapshot.backend_name = "monitor"
 
     def start(self, allow_monitor_fallback: bool = False) -> None:
         self._high_res = enable_high_res_timer()
@@ -473,9 +493,11 @@ class ReceiverWorker:
         self.switch_backend(self.backend_name)
         return self.driver_error is None
 
-    def switch_backend(self, new_backend_name: str) -> None:
+    def switch_backend(self, new_backend_name: str, save_to_preset: bool = True) -> None:
         with self._lock:
             if new_backend_name == self.backend_name and self.driver_error is None:
+                if save_to_preset:
+                    self.preset_manager.update_active_pc_mapping(backend=new_backend_name)
                 return
             old = self._backend
             try:
@@ -491,6 +513,85 @@ class ReceiverWorker:
             if old is not None:
                 old.close()
             self._snapshot.backend_name = new_backend_name
+        if save_to_preset:
+            self.preset_manager.update_active_pc_mapping(backend=new_backend_name)
+            self._bump_presets_version()
+
+    def _bump_presets_version(self) -> None:
+        active_p = self.preset_manager.get_active_preset()
+        with self._lock:
+            self._presets_version += 1
+            self._snapshot.presets_version = self._presets_version
+            self._snapshot.active_preset_id = str(active_p.get("id", "builtin_arcade"))
+            self._snapshot.active_preset_name = str(active_p.get("name", "Arcade / GTA"))
+
+    def _apply_pc_mapping_from_preset(self, preset: dict[str, Any]) -> None:
+        pc_map = preset.get("pc_mapping") or {}
+        target_backend = str(pc_map.get("backend") or self.backend_name)
+        target_x360 = pc_map.get("x360_button_map")
+        target_mode = str(pc_map.get("manual_output_mode") or "seq_pulse")
+        target_keys = pc_map.get("manual_key_map")
+
+        with self._lock:
+            if isinstance(target_x360, dict) and target_x360:
+                self.x360_button_map = dict(target_x360)
+                if isinstance(self._backend, X360Backend):
+                    self._backend.update_button_map(self.x360_button_map)
+            self.gear_translator.set_output_mode(target_mode)
+            self._snapshot.manual_output_mode = self.gear_translator.output_mode
+            if isinstance(target_keys, dict) and target_keys:
+                self.gear_translator.release_all()
+                self.gear_translator.key_map.update({str(k): str(v) for k, v in target_keys.items()})
+            self._presets_version += 1
+            self._snapshot.presets_version = self._presets_version
+            self._snapshot.active_preset_id = str(preset.get("id", "builtin_arcade"))
+            self._snapshot.active_preset_name = str(preset.get("name", "Arcade / GTA"))
+
+        if target_backend in ("x360", "ds4") and target_backend != self.backend_name and self.backend_name != "monitor":
+            if self._backend is not None:
+                self.switch_backend(target_backend, save_to_preset=False)
+            else:
+                self.backend_name = target_backend
+                with self._lock:
+                    self._snapshot.backend_name = target_backend
+
+    def select_preset(self, preset_id: str) -> dict[str, Any] | None:
+        chosen = self.preset_manager.select_preset(preset_id)
+        if chosen is not None:
+            self._apply_pc_mapping_from_preset(chosen)
+        return chosen
+
+    def create_preset(self, name: str, copy_from_current: bool = True) -> dict[str, Any]:
+        created = self.preset_manager.create_preset(name, copy_from_current=copy_from_current)
+        self._apply_pc_mapping_from_preset(created)
+        return created
+
+    def duplicate_preset(self, preset_id: str, new_name: str | None = None) -> dict[str, Any] | None:
+        dup = self.preset_manager.duplicate_preset(preset_id, new_name=new_name)
+        if dup is not None:
+            self._apply_pc_mapping_from_preset(dup)
+        return dup
+
+    def rename_preset(self, preset_id: str, new_name: str) -> bool:
+        ok = self.preset_manager.rename_preset(preset_id, new_name)
+        if ok:
+            self._bump_presets_version()
+        return ok
+
+    def reset_builtin_preset(self, preset_id: str) -> dict[str, Any] | None:
+        restored = self.preset_manager.reset_builtin(preset_id)
+        if restored is not None:
+            if self.preset_manager.get_active_preset().get("id") == preset_id:
+                self._apply_pc_mapping_from_preset(restored)
+            else:
+                self._bump_presets_version()
+        return restored
+
+    def delete_preset(self, preset_id: str) -> dict[str, Any] | None:
+        fallback = self.preset_manager.delete_preset(preset_id)
+        if fallback is not None:
+            self._apply_pc_mapping_from_preset(fallback)
+        return fallback
 
     def reset_pad(self) -> None:
         with self._lock:
@@ -508,18 +609,24 @@ class ReceiverWorker:
             if isinstance(self._backend, X360Backend):
                 self._backend.update_button_map(self.x360_button_map)
         save_config_keys({"x360_button_map": dict(custom_map)}, config_path)
+        self.preset_manager.update_active_pc_mapping(x360_button_map=custom_map)
+        self._bump_presets_version()
 
     def set_manual_output_mode(self, mode: str, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
         with self._lock:
             self.gear_translator.set_output_mode(mode)
             self._snapshot.manual_output_mode = self.gear_translator.output_mode
         save_config_keys({"manual_output_mode": self.gear_translator.output_mode}, config_path)
+        self.preset_manager.update_active_pc_mapping(manual_output_mode=self.gear_translator.output_mode)
+        self._bump_presets_version()
 
     def update_manual_key_map(self, key_map: dict[str, str], config_path: Path = DEFAULT_CONFIG_PATH) -> None:
         with self._lock:
             self.gear_translator.release_all()
             self.gear_translator.key_map.update({str(k): str(v) for k, v in key_map.items()})
         save_config_keys({"manual_key_map": dict(self.gear_translator.key_map)}, config_path)
+        self.preset_manager.update_active_pc_mapping(manual_key_map=self.gear_translator.key_map)
+        self._bump_presets_version()
 
     def resync_manual_neutral(self) -> None:
         with self._lock:
@@ -556,6 +663,9 @@ class ReceiverWorker:
                 manual_gear=s.manual_gear,
                 manual_gear_count=s.manual_gear_count,
                 manual_output_mode=s.manual_output_mode,
+                active_preset_id=s.active_preset_id,
+                active_preset_name=s.active_preset_name,
+                presets_version=s.presets_version,
             )
 
     def stop(self) -> None:
@@ -579,13 +689,24 @@ class ReceiverWorker:
         last_hz_time = time.monotonic()
         last_hz = 0.0
         token = derive_token(self.pairing_code)
+        token_hex = f"{token:08x}"
 
         while not self._stop_event.is_set():
             try:
-                data, addr = self._sock.recvfrom(64)
+                data, addr = self._sock.recvfrom(8192)
                 now = time.monotonic()
                 if data == DISCOVER_PROBE:
                     self._sock.sendto(build_discover_reply(self.port, self.pairing_code), addr)
+                    continue
+                if data.startswith(b"PW_SYNC1|"):
+                    reply, active_to_apply = self.preset_manager.handle_sync_datagram(
+                        data.decode("utf-8", errors="ignore"),
+                        token_hex,
+                    )
+                    if reply is not None:
+                        self._sock.sendto(reply, addr)
+                    if active_to_apply is not None:
+                        self._apply_pc_mapping_from_preset(active_to_apply)
                     continue
 
                 with self._lock:

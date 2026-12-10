@@ -39,6 +39,12 @@ enum class WheelStyle(val label: String) {
     MINIMAL("Simple Ring"),
 }
 
+enum class ThemeMode(val label: String, val subtitle: String) {
+    SYSTEM("System", "Follow device light or dark mode"),
+    DARK("Dark", "Always use dark theme"),
+    LIGHT("Light", "Always use light theme"),
+}
+
 enum class GearboxMode(val label: String) {
     DCT("DCT / Sequential"),
     MANUAL("Manual (H-Shifter)"),
@@ -142,6 +148,7 @@ data class AppSettings(
     val volumeKeyRecenter: Boolean = true,
     val gearboxMode: GearboxMode = GearboxMode.DCT,
     val manualGearCount: ManualGearCount = ManualGearCount.SIX,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
 
 object SteerMath {

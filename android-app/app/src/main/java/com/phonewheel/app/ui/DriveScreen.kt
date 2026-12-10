@@ -9,17 +9,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -49,7 +57,9 @@ import com.phonewheel.app.input.AppSettings
 import com.phonewheel.app.input.ControlSlotId
 import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.DriveAction
+import com.phonewheel.app.input.DrivingPresets
 import com.phonewheel.app.input.GearboxMode
+import com.phonewheel.app.input.PresetStoreState
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerSettings
 import com.phonewheel.app.input.WheelVisualState
@@ -73,12 +83,14 @@ fun DriveScreen(
     steerSettings: SteerSettings,
     appSettings: AppSettings,
     layoutConfig: CustomLayoutConfig,
+    presetStore: PresetStoreState,
     isEditingLayout: Boolean,
     hasLocalNetworkPermission: Boolean,
     onRequestLocalNetwork: () -> Unit,
     onMoveControl: (ControlSlotId, Float, Float) -> Unit,
     onFinishEditingLayout: () -> Unit,
     onResetLayoutOffsets: () -> Unit,
+    onSelectPreset: (String) -> Unit,
     onSwitchToGamepad: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -97,6 +109,7 @@ fun DriveScreen(
     var manualClutchHeld by remember { mutableStateOf(false) }
     var autoClutchReleaseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var uiManualGear by remember { mutableIntStateOf(stateHolder.manualGear.get()) }
+    var showPresetSwitcher by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -345,7 +358,7 @@ fun DriveScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
                     if (isEditingLayout) {
                         Text(
@@ -377,34 +390,72 @@ fun DriveScreen(
                             )
                         }
                     } else {
-                        if (!hasLocalNetworkPermission) {
-                            TapControlButton(
-                                label = "Allow LAN",
-                                icon = CarIconType.WIFI,
-                                tintColor = ControlColors.Handbrake,
-                                haptics = haptics,
-                                active = true,
-                                onClick = onRequestLocalNetwork,
-                            )
-                        } else if (appSettings.showTelemetryBar) {
-                            val rttText = if (uiRttMs >= 0) "${uiRttMs} ms" else "-- ms"
-                            val statusText = when {
-                                uiErr != null -> "Error: $uiErr"
-                                uiAckFresh -> "Connected · $uiHz Hz · $rttText"
-                                else -> "Waiting PC · $uiHz Hz tx · -- ms"
+                        Column(
+                            modifier = Modifier.weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            if (!hasLocalNetworkPermission) {
+                                TapControlButton(
+                                    label = "Allow LAN",
+                                    icon = CarIconType.WIFI,
+                                    tintColor = ControlColors.Handbrake,
+                                    haptics = haptics,
+                                    active = true,
+                                    onClick = onRequestLocalNetwork,
+                                )
+                            } else if (appSettings.showTelemetryBar) {
+                                val rttText = if (uiRttMs >= 0) "${uiRttMs} ms" else "-- ms"
+                                val statusText = when {
+                                    uiErr != null -> "Error: $uiErr"
+                                    uiAckFresh -> "Connected · $uiHz Hz · $rttText"
+                                    else -> "Waiting PC · $uiHz Hz tx · -- ms"
+                                }
+                                Text(
+                                    text = statusText,
+                                    style = TextStyle(
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = if (uiAckFresh) WheelPalette.TextPrimary else WheelPalette.TextSecondary,
+                                    ),
+                                )
                             }
-                            Text(
-                                text = statusText,
-                                style = TextStyle(
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    fontFeatureSettings = "tnum",
-                                    color = if (uiAckFresh) WheelPalette.TextPrimary else WheelPalette.TextSecondary,
-                                ),
-                            )
-                        } else {
-                            Box(modifier = Modifier.width(1.dp))
+
+                            val activePreset = presetStore.activePreset
+                            val pillLabel = if (DrivingPresets.isModifiedBuiltIn(activePreset)) {
+                                "${activePreset.name} •"
+                            } else {
+                                activePreset.name
+                            }
+                            Surface(
+                                onClick = {
+                                    haptics.triggerButtonPress()
+                                    showPresetSwitcher = true
+                                },
+                                shape = RoundedCornerShape(9.dp),
+                                color = WheelPalette.AccentTint,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CarControlIcon(
+                                        type = CarIconType.PRESETS,
+                                        tint = WheelPalette.Accent,
+                                        size = 13.dp,
+                                    )
+                                    Text(
+                                        text = pillLabel,
+                                        color = WheelPalette.Accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -495,6 +546,80 @@ fun DriveScreen(
             }
 
             if (appSettings.swapPedals) brakePedal() else gasPedal()
+        }
+
+        if (showPresetSwitcher) {
+            val active = presetStore.activePreset
+            AlertDialog(
+                onDismissRequest = { showPresetSwitcher = false },
+                containerColor = WheelPalette.Surface,
+                titleContentColor = WheelPalette.TextPrimary,
+                textContentColor = WheelPalette.TextPrimary,
+                title = { Text("Switch Preset", fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        presetStore.visiblePresets.forEach { preset ->
+                            val selected = preset.id == active.id
+                            Surface(
+                                onClick = {
+                                    onSelectPreset(preset.id)
+                                    showPresetSwitcher = false
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) WheelPalette.AccentTint else WheelPalette.SurfaceTonal,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = {
+                                            onSelectPreset(preset.id)
+                                            showPresetSwitcher = false
+                                        },
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = preset.name,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp,
+                                            color = if (selected) WheelPalette.Accent else WheelPalette.TextPrimary,
+                                        )
+                                        Text(
+                                            text = preset.summarySubtitle(),
+                                            fontSize = 12.sp,
+                                            color = WheelPalette.TextSecondary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showPresetSwitcher = false
+                            onOpenSettings()
+                        },
+                    ) {
+                        Text("Manage in Settings", color = WheelPalette.Accent)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPresetSwitcher = false }) {
+                        Text("Close", color = WheelPalette.TextSecondary)
+                    }
+                },
+            )
         }
     }
 }
@@ -634,7 +759,8 @@ private fun MomentaryControlButton(
     } else {
         tintColor.copy(alpha = 0.14f)
     }
-    val contentColor = if (isHighlighted) Color(0xFF09090B) else WheelPalette.TextPrimary
+    val activeOnTint = if (tintColor.luminance() > 0.35f) Color(0xFF09090B) else Color.White
+    val contentColor = if (isHighlighted) activeOnTint else WheelPalette.TextPrimary
 
     Surface(
         modifier = Modifier
@@ -684,7 +810,7 @@ private fun MomentaryControlButton(
         ) {
             CarControlIcon(
                 type = icon,
-                tint = if (isHighlighted) Color(0xFF09090B) else tintColor,
+                tint = if (isHighlighted) activeOnTint else tintColor,
                 size = 15.dp,
             )
             Text(
@@ -715,7 +841,8 @@ private fun TapControlButton(
     } else {
         tintColor.copy(alpha = 0.14f)
     }
-    val contentColor = if (active) Color(0xFF09090B) else WheelPalette.TextPrimary
+    val activeOnTint = if (tintColor.luminance() > 0.35f) Color(0xFF09090B) else Color.White
+    val contentColor = if (active) activeOnTint else WheelPalette.TextPrimary
 
     Surface(
         onClick = {
@@ -733,7 +860,7 @@ private fun TapControlButton(
         ) {
             CarControlIcon(
                 type = icon,
-                tint = if (active) Color(0xFF09090B) else tintColor,
+                tint = if (active) activeOnTint else tintColor,
                 size = 15.dp,
             )
             Text(

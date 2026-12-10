@@ -7,9 +7,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.phonewheel.app.ui.LocalWheelColors
 import com.phonewheel.app.ui.PhoneWheelTheme
 import com.phonewheel.app.ui.SettingsScreen
 
@@ -36,7 +38,13 @@ class SettingsActivity : ComponentActivity() {
         }
 
         setContent {
-            PhoneWheelTheme {
+            PhoneWheelTheme(themeMode = PhoneWheelRuntime.appSettings.themeMode) {
+                val isDark = LocalWheelColors.current.isDark
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !isDark
+                    controller.isAppearanceLightNavigationBars = !isDark
+                }
                 SettingsScreen(
                     stateHolder = PhoneWheelRuntime.stateHolder,
                     haptics = PhoneWheelRuntime.haptics,
@@ -44,7 +52,15 @@ class SettingsActivity : ComponentActivity() {
                     steerSettings = PhoneWheelRuntime.steerSettings,
                     appSettings = PhoneWheelRuntime.appSettings,
                     layoutConfig = PhoneWheelRuntime.customLayoutConfig,
+                    presetStore = PhoneWheelRuntime.presetStore,
+                    presetSyncState = PhoneWheelRuntime.presetSyncState,
                     sensorName = PhoneWheelRuntime.sensorManager.sensorName,
+                    onSelectPreset = { id -> PhoneWheelRuntime.selectPreset(id) },
+                    onCreatePreset = { name, copyCurrent -> PhoneWheelRuntime.createPreset(name, copyCurrent) },
+                    onDuplicatePreset = { id, name -> PhoneWheelRuntime.duplicatePreset(id, name) },
+                    onRenamePreset = { id, name -> PhoneWheelRuntime.renamePreset(id, name) },
+                    onResetBuiltInPreset = { id -> PhoneWheelRuntime.resetBuiltInPreset(id) },
+                    onDeletePreset = { id -> PhoneWheelRuntime.deletePreset(id) },
                     onUpdateSteerSettings = { updated ->
                         val flipChanged = updated.flipLandscape != PhoneWheelRuntime.steerSettings.flipLandscape
                         PhoneWheelRuntime.updateSteerSettings(updated)

@@ -59,6 +59,7 @@ fun WheelGraphic(
                     },
             )
         } else {
+            val accentColor = WheelPalette.Accent
             Canvas(
                 modifier = Modifier
                     .size(size)
@@ -96,7 +97,7 @@ fun WheelGraphic(
                     style = Stroke(width = rimStroke),
                 )
                 drawLine(
-                    color = WheelPalette.Accent,
+                    color = accentColor,
                     start = Offset(cx, cy - radius - rimStroke * 0.45f),
                     end = Offset(cx, cy - radius + rimStroke * 0.45f),
                     strokeWidth = 4.dp.toPx(),
@@ -199,7 +200,7 @@ fun WheelGraphic(
 
             // 4. Crisp 12-o'clock top-dead-center racing stripe cleanly inlaid into the rim
             drawLine(
-                color = WheelPalette.Accent,
+                color = accentColor,
                 start = Offset(cx, cy - radius - rimStroke * 0.45f),
                 end = Offset(cx, cy - radius + rimStroke * 0.45f),
                 strokeWidth = 4.dp.toPx(),
@@ -250,7 +251,7 @@ fun WheelGraphic(
                 style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round),
             )
             drawCircle(
-                color = WheelPalette.Accent,
+                color = accentColor,
                 radius = capR * 0.34f,
                 center = capCenter,
                 style = Stroke(width = 1.8.dp.toPx()),

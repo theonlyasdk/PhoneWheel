@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,16 +63,21 @@ import com.phonewheel.app.input.AppSettings
 import com.phonewheel.app.input.ControlSlotId
 import com.phonewheel.app.input.CustomLayoutConfig
 import com.phonewheel.app.input.DriveAction
+import com.phonewheel.app.input.DrivingPreset
+import com.phonewheel.app.input.DrivingPresets
 import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
 import com.phonewheel.app.input.ManualGearCount
 import com.phonewheel.app.input.PedalWidthMode
+import com.phonewheel.app.input.PresetStoreState
 import com.phonewheel.app.input.SteerMath
 import com.phonewheel.app.input.SteerPosture
 import com.phonewheel.app.input.SteerSettings
+import com.phonewheel.app.input.ThemeMode
 import com.phonewheel.app.input.WheelStyle
 import com.phonewheel.app.input.WheelVisualState
+import com.phonewheel.app.net.PresetSyncState
 import com.phonewheel.app.net.QrPairParser
 import com.phonewheel.app.net.UdpDiscovery
 import com.phonewheel.app.state.WheelStateHolder
@@ -83,6 +90,7 @@ private enum class SettingsTab(
     val title: String,
     val icon: CarIconType,
 ) {
+    PRESETS("Presets", CarIconType.PRESETS),
     STEERING("Steering", CarIconType.STEERING),
     PEDALS("Pedals & Gears", CarIconType.PEDALS),
     LAYOUT("Layout & Mapping", CarIconType.LAYOUT),
@@ -115,7 +123,15 @@ fun SettingsScreen(
     steerSettings: SteerSettings,
     appSettings: AppSettings,
     layoutConfig: CustomLayoutConfig,
+    presetStore: PresetStoreState,
+    presetSyncState: PresetSyncState,
     sensorName: String,
+    onSelectPreset: (String) -> Unit,
+    onCreatePreset: (String, Boolean) -> Unit,
+    onDuplicatePreset: (String, String) -> Unit,
+    onRenamePreset: (String, String) -> Unit,
+    onResetBuiltInPreset: (String) -> Unit,
+    onDeletePreset: (String) -> Unit,
     onUpdateSteerSettings: (SteerSettings) -> Unit,
     onUpdateAppSettings: (AppSettings) -> Unit,
     onUpdateButtonMapping: (ControlSlotId, DriveAction) -> Unit,
@@ -127,7 +143,7 @@ fun SettingsScreen(
     onBackToDrive: () -> Unit,
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(SettingsTab.STEERING) }
+    var selectedTab by remember { mutableStateOf(SettingsTab.PRESETS) }
     var host by remember(connectionConfig) { mutableStateOf(connectionConfig.host) }
     var portText by remember(connectionConfig) { mutableStateOf(connectionConfig.port.toString()) }
     var code by remember(connectionConfig) { mutableStateOf(connectionConfig.pairingCode) }
@@ -262,6 +278,20 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when (selectedTab) {
+                SettingsTab.PRESETS -> {
+                    PresetsTabContent(
+                        presetStore = presetStore,
+                        presetSyncState = presetSyncState,
+                        haptics = haptics,
+                        onSelectPreset = onSelectPreset,
+                        onCreatePreset = onCreatePreset,
+                        onDuplicatePreset = onDuplicatePreset,
+                        onRenamePreset = onRenamePreset,
+                        onResetBuiltInPreset = onResetBuiltInPreset,
+                        onDeletePreset = onDeletePreset,
+                    )
+                }
+
                 SettingsTab.STEERING -> {
                     SectionLabel("Holding posture")
                     ConjoinedGroup {
@@ -691,6 +721,25 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.DISPLAY -> {
+                    SectionLabel("Appearance")
+                    ConjoinedGroup {
+                        ThemeMode.entries.forEachIndexed { idx, mode ->
+                            val pos = when (idx) {
+                                0 -> ConjoinedPosition.FIRST
+                                ThemeMode.entries.lastIndex -> ConjoinedPosition.LAST
+                                else -> ConjoinedPosition.MIDDLE
+                            }
+                            ConjoinedRadioItem(
+                                position = pos,
+                                title = mode.label,
+                                subtitle = mode.subtitle,
+                                selected = appSettings.themeMode == mode,
+                                haptics = haptics,
+                                onClick = { onUpdateAppSettings(appSettings.copy(themeMode = mode)) },
+                            )
+                        }
+                    }
+
                     SectionLabel("Wheel style")
                     WheelStyleHorizontalSelector(
                         selectedStyle = appSettings.wheelStyle,
@@ -1290,7 +1339,7 @@ private fun WheelStyleHorizontalSelector(
                     // Showcase preview stage: rotates live as the user tilts their phone
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF0C0C10),
+                        color = WheelPalette.SurfaceTonal,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Box(
@@ -1315,7 +1364,7 @@ private fun WheelStyleHorizontalSelector(
                     ) {
                         Text(
                             text = style.label,
-                            color = if (selected) Color.White else WheelPalette.TextPrimary,
+                            color = if (selected) WheelPalette.Accent else WheelPalette.TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                         )
@@ -1540,5 +1589,411 @@ private fun AboutLinkButton(
             )
             CarControlIcon(type = CarIconType.EXTERNAL, tint = tintColor, size = 14.dp)
         }
+    }
+}
+
+@Composable
+private fun PresetsTabContent(
+    presetStore: PresetStoreState,
+    presetSyncState: PresetSyncState,
+    haptics: HapticController,
+    onSelectPreset: (String) -> Unit,
+    onCreatePreset: (String, Boolean) -> Unit,
+    onDuplicatePreset: (String, String) -> Unit,
+    onRenamePreset: (String, String) -> Unit,
+    onResetBuiltInPreset: (String) -> Unit,
+    onDeletePreset: (String) -> Unit,
+) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<DrivingPreset?>(null) }
+    var duplicateTarget by remember { mutableStateOf<DrivingPreset?>(null) }
+    var deleteTarget by remember { mutableStateOf<DrivingPreset?>(null) }
+
+    val active = presetStore.activePreset
+    val visible = presetStore.visiblePresets
+
+    SectionLabel("Active preset")
+    ConjoinedGroup {
+        ConjoinedItem(position = ConjoinedPosition.FIRST) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = active.name,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp,
+                            color = WheelPalette.TextPrimary,
+                        )
+                        if (DrivingPresets.isModifiedBuiltIn(active)) {
+                            PresetBadge(
+                                text = "Modified",
+                                fg = Color(0xFFF59E0B),
+                                bg = Color(0x26F59E0B),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${active.summarySubtitle()} · Auto-saves as you adjust settings",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WheelPalette.TextSecondary,
+                    )
+                }
+                val (syncBg, syncFg) = when (presetSyncState) {
+                    PresetSyncState.SYNCED -> Color(0x2810B981) to Color(0xFF10B981)
+                    PresetSyncState.SYNCING -> WheelPalette.AccentTint to WheelPalette.Accent
+                    PresetSyncState.OFFLINE -> WheelPalette.SurfaceTonal to WheelPalette.TextSecondary
+                }
+                PresetBadge(text = presetSyncState.label, fg = syncFg, bg = syncBg)
+            }
+        }
+        ConjoinedItem(position = ConjoinedPosition.LAST) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    onClick = {
+                        haptics.triggerButtonPress()
+                        showCreateDialog = true
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = WheelPalette.Accent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "+ New Preset",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        haptics.triggerUiTap()
+                        duplicateTarget = active
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = WheelPalette.SurfaceTonal,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Duplicate Active",
+                            color = WheelPalette.TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    SectionLabel("All presets (${visible.size})")
+    ConjoinedGroup {
+        visible.forEachIndexed { idx, preset ->
+            val pos = when {
+                visible.size == 1 -> ConjoinedPosition.SINGLE
+                idx == 0 -> ConjoinedPosition.FIRST
+                idx == visible.lastIndex -> ConjoinedPosition.LAST
+                else -> ConjoinedPosition.MIDDLE
+            }
+            val isSelected = preset.id == active.id
+            val isModified = DrivingPresets.isModifiedBuiltIn(preset)
+
+            ConjoinedItem(
+                position = pos,
+                onClick = {
+                    if (!isSelected) {
+                        onSelectPreset(preset.id)
+                    } else {
+                        haptics.triggerUiTap()
+                    }
+                },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                if (!isSelected) onSelectPreset(preset.id)
+                            },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    color = if (isSelected) WheelPalette.Accent else WheelPalette.TextPrimary,
+                                )
+                                PresetBadge(
+                                    text = if (preset.isBuiltIn) "Built-in" else "Custom",
+                                    fg = if (preset.isBuiltIn) WheelPalette.TextSecondary else WheelPalette.Accent,
+                                    bg = if (preset.isBuiltIn) WheelPalette.SurfaceTonal else WheelPalette.AccentTint,
+                                )
+                                if (isModified) {
+                                    PresetBadge(
+                                        text = "Modified",
+                                        fg = Color(0xFFF59E0B),
+                                        bg = Color(0x26F59E0B),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.summarySubtitle(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WheelPalette.TextSecondary,
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isModified) {
+                            PresetActionChip(
+                                label = "Reset",
+                                fg = Color(0xFFF59E0B),
+                                bg = Color(0x26F59E0B),
+                                onClick = { onResetBuiltInPreset(preset.id) },
+                            )
+                        }
+                        if (!preset.isBuiltIn) {
+                            PresetActionChip(
+                                label = "Rename",
+                                fg = WheelPalette.TextPrimary,
+                                bg = WheelPalette.SurfaceTonal,
+                                onClick = {
+                                    haptics.triggerUiTap()
+                                    renameTarget = preset
+                                },
+                            )
+                            PresetActionChip(
+                                label = "Delete",
+                                fg = Color(0xFFEF4444),
+                                bg = Color(0x24EF4444),
+                                onClick = {
+                                    haptics.triggerUiTap()
+                                    deleteTarget = preset
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        var name by remember { mutableStateOf("") }
+        var copyCurrent by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            containerColor = WheelPalette.Surface,
+            titleContentColor = WheelPalette.TextPrimary,
+            textContentColor = WheelPalette.TextPrimary,
+            title = { Text("New Preset", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Preset name") },
+                        placeholder = { Text("e.g. F1 / GT3") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Copy current setup", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Otherwise starts from Arcade defaults",
+                                fontSize = 12.sp,
+                                color = WheelPalette.TextSecondary,
+                            )
+                        }
+                        Switch(checked = copyCurrent, onCheckedChange = { copyCurrent = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCreatePreset(name.ifBlank { "Custom Preset" }, copyCurrent)
+                        showCreateDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = WheelPalette.Accent, contentColor = Color.White),
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) {
+                    Text("Cancel", color = WheelPalette.TextSecondary)
+                }
+            },
+        )
+    }
+
+    duplicateTarget?.let { target ->
+        var name by remember(target.id) { mutableStateOf("${target.name} Copy") }
+        AlertDialog(
+            onDismissRequest = { duplicateTarget = null },
+            containerColor = WheelPalette.Surface,
+            titleContentColor = WheelPalette.TextPrimary,
+            textContentColor = WheelPalette.TextPrimary,
+            title = { Text("Duplicate Preset", fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("New preset name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDuplicatePreset(target.id, name)
+                        duplicateTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = WheelPalette.Accent, contentColor = Color.White),
+                ) {
+                    Text("Duplicate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { duplicateTarget = null }) {
+                    Text("Cancel", color = WheelPalette.TextSecondary)
+                }
+            },
+        )
+    }
+
+    renameTarget?.let { target ->
+        var name by remember(target.id) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = WheelPalette.Surface,
+            titleContentColor = WheelPalette.TextPrimary,
+            textContentColor = WheelPalette.TextPrimary,
+            title = { Text("Rename Preset", fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (name.isNotBlank()) onRenamePreset(target.id, name)
+                        renameTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = WheelPalette.Accent, contentColor = Color.White),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel", color = WheelPalette.TextSecondary)
+                }
+            },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = WheelPalette.Surface,
+            titleContentColor = WheelPalette.TextPrimary,
+            textContentColor = WheelPalette.TextPrimary,
+            title = { Text("Delete Preset", fontWeight = FontWeight.SemiBold) },
+            text = { Text("Delete \"${target.name}\"? This will also remove it from your synced PC receiver.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePreset(target.id)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444), contentColor = Color.White),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancel", color = WheelPalette.TextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PresetBadge(text: String, fg: Color, bg: Color) {
+    Surface(shape = RoundedCornerShape(6.dp), color = bg) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun PresetActionChip(
+    label: String,
+    fg: Color,
+    bg: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = bg,
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
     }
 }

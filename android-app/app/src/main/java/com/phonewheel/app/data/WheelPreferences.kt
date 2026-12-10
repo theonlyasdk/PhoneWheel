@@ -4,13 +4,20 @@ import android.content.Context
 import androidx.core.content.edit
 import com.phonewheel.app.input.AppSettings
 import com.phonewheel.app.input.CustomLayoutConfig
+import com.phonewheel.app.input.DrivingPreset
+import com.phonewheel.app.input.DrivingPresets
 import com.phonewheel.app.input.GearboxMode
 import com.phonewheel.app.input.HapticStrength
 import com.phonewheel.app.input.HapticType
 import com.phonewheel.app.input.ManualGearCount
+import com.phonewheel.app.input.PedalGearProfile
 import com.phonewheel.app.input.PedalWidthMode
+import com.phonewheel.app.input.PresetCodec
+import com.phonewheel.app.input.PresetStoreState
 import com.phonewheel.app.input.SteerPosture
+import com.phonewheel.app.input.SteerProfile
 import com.phonewheel.app.input.SteerSettings
+import com.phonewheel.app.input.ThemeMode
 import com.phonewheel.app.input.WheelStyle
 
 data class ConnectionConfig(
@@ -90,6 +97,7 @@ class WheelPreferences(context: Context) {
         val styleName = prefs.getString("wheel_style", WheelStyle.SPORT.name)
         val gearboxName = prefs.getString("gearbox_mode", GearboxMode.DCT.name)
         val gearCountName = prefs.getString("manual_gear_count", ManualGearCount.SIX.name)
+        val themeModeName = prefs.getString("theme_mode", ThemeMode.SYSTEM.name)
 
         return AppSettings(
             hapticStrength = HapticStrength.entries.firstOrNull { it.name == strengthName }
@@ -112,6 +120,8 @@ class WheelPreferences(context: Context) {
                 ?: GearboxMode.DCT,
             manualGearCount = ManualGearCount.entries.firstOrNull { it.name == gearCountName }
                 ?: ManualGearCount.SIX,
+            themeMode = ThemeMode.entries.firstOrNull { it.name == themeModeName }
+                ?: ThemeMode.SYSTEM,
         )
     }
 
@@ -133,6 +143,7 @@ class WheelPreferences(context: Context) {
             putBoolean("vol_recenter", a.volumeKeyRecenter)
             putString("gearbox_mode", a.gearboxMode.name)
             putString("manual_gear_count", a.manualGearCount.name)
+            putString("theme_mode", a.themeMode.name)
         }
     }
 
@@ -149,6 +160,58 @@ class WheelPreferences(context: Context) {
         prefs.edit {
             putString("layout_offsets", CustomLayoutConfig.serializeOffsets(layout.offsets))
             putString("button_mappings", CustomLayoutConfig.serializeMappings(layout.buttonMappings))
+        }
+    }
+
+    fun loadPresetStore(
+        fallbackSteer: SteerSettings,
+        fallbackApp: AppSettings,
+        fallbackLayout: CustomLayoutConfig,
+    ): PresetStoreState {
+        val raw = prefs.getString("presets_json", null)
+        if (!raw.isNullOrBlank()) {
+            val decoded = PresetCodec.decodeStore(raw)
+            if (decoded != null) return decoded
+        }
+
+        val builtIns = DrivingPresets.builtInPresets()
+        val arcade = builtIns.first()
+        val currentSteerProfile = SteerProfile.from(fallbackSteer)
+        val currentPedalProfile = PedalGearProfile.from(fallbackApp)
+        val hasExistingCustom = currentSteerProfile != arcade.steer ||
+            currentPedalProfile != arcade.pedalGear ||
+            fallbackLayout != arcade.layout
+
+        val seeded = if (hasExistingCustom) {
+            val now = System.currentTimeMillis()
+            val mySetup = DrivingPreset(
+                id = DrivingPresets.newCustomId(),
+                name = "My Setup",
+                isBuiltIn = false,
+                updatedAtMs = now,
+                steer = currentSteerProfile,
+                pedalGear = currentPedalProfile,
+                layout = fallbackLayout,
+            )
+            PresetStoreState(
+                activePresetId = mySetup.id,
+                activeUpdatedAtMs = now,
+                presets = builtIns + mySetup,
+            )
+        } else {
+            PresetStoreState(
+                activePresetId = DrivingPresets.BUILTIN_ARCADE_ID,
+                activeUpdatedAtMs = 1L,
+                presets = builtIns,
+            )
+        }
+        savePresetStore(seeded)
+        return seeded
+    }
+
+    fun savePresetStore(store: PresetStoreState) {
+        prefs.edit {
+            putString("presets_json", PresetCodec.encodeStore(store))
         }
     }
 }

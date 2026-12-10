@@ -167,6 +167,8 @@ fun SplashZoomOverlay(
         onFinished()
     }
 
+    val backdropColor = WheelPalette.Background
+
     Canvas(modifier = Modifier.fillMaxSize()) {
         val t = progressState.floatValue
 
@@ -190,7 +192,7 @@ fun SplashZoomOverlay(
         val mainAlpha = 1f - quinticEase(((zoomT - 0.44f) / 0.52f).coerceIn(0f, 1f))
 
         if (backdropAlpha > 0.005f) {
-            drawRect(color = WheelPalette.Background, alpha = backdropAlpha)
+            drawRect(color = backdropColor, alpha = backdropAlpha)
         }
         if (mainAlpha <= 0.005f) return@Canvas
 

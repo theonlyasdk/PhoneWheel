@@ -16,6 +16,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.phonewheel.app.ui.DriveScreen
 import com.phonewheel.app.ui.GamepadScreen
+import com.phonewheel.app.ui.LocalWheelColors
 import com.phonewheel.app.ui.PhoneWheelTheme
 import com.phonewheel.app.ui.SetupCardScreen
 import com.phonewheel.app.ui.SplashZoomOverlay
@@ -51,7 +53,13 @@ class MainActivity : ComponentActivity() {
         requestLocalNetworkIfNeeded()
 
         setContent {
-            PhoneWheelTheme {
+            PhoneWheelTheme(themeMode = PhoneWheelRuntime.appSettings.themeMode) {
+                val isDark = LocalWheelColors.current.isDark
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !isDark
+                    controller.isAppearanceLightNavigationBars = !isDark
+                }
                 var showSplash by remember { mutableStateOf(!PhoneWheelRuntime.hasShownLaunchSplash) }
                 val splashReveal = remember {
                     mutableFloatStateOf(if (PhoneWheelRuntime.hasShownLaunchSplash) 1f else 0f)
@@ -102,12 +110,14 @@ class MainActivity : ComponentActivity() {
                                         steerSettings = PhoneWheelRuntime.steerSettings,
                                         appSettings = PhoneWheelRuntime.appSettings,
                                         layoutConfig = PhoneWheelRuntime.customLayoutConfig,
+                                        presetStore = PhoneWheelRuntime.presetStore,
                                         isEditingLayout = PhoneWheelRuntime.isEditingLayout,
                                         hasLocalNetworkPermission = PhoneWheelRuntime.hasLocalNetworkPermission,
                                         onRequestLocalNetwork = { requestLocalNetworkIfNeeded() },
                                         onMoveControl = { slot, dx, dy -> PhoneWheelRuntime.moveControlSlot(slot, dx, dy) },
                                         onFinishEditingLayout = { PhoneWheelRuntime.finishLayoutEditor() },
                                         onResetLayoutOffsets = { PhoneWheelRuntime.resetLayoutOffsets() },
+                                        onSelectPreset = { id -> PhoneWheelRuntime.selectPreset(id) },
                                         onSwitchToGamepad = { PhoneWheelRuntime.switchGamepadMode(true) },
                                         onOpenSettings = { openSettingsActivity() },
                                     )

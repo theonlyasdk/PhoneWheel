@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
+from tkinter import messagebox, simpledialog
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from PIL import Image, ImageTk
 
 from gamepad_backend import XUSB_BUTTON_CHOICES
 from lucide_icons import draw_lucide_icon
+from presets import is_modified_builtin
 from protocol import (
     BTN_CAMERA,
     BTN_CLUTCH,
@@ -158,6 +160,8 @@ class PhoneWheelGui:
 
         self._nav_buttons: dict[str, RoundedButton] = {}
         self._btn_chips: dict[int, tuple[tk.Canvas, int, int, str, str, str]] = {}
+        self._last_presets_version = 0
+        self._suppress_map_save = False
         self.driver_card: RoundedCard | None = None
         self.driver_lbl: tk.Label | None = None
         self.install_btn: RoundedButton | None = None
@@ -198,6 +202,7 @@ class PhoneWheelGui:
 
         for key, title, icon in (
             ("monitor", "Monitor & Pair", "monitor"),
+            ("presets", "Presets", "layers"),
             ("mapping", "CPM 2 Mapping", "sliders-horizontal"),
             ("fixes", "Setup & Fixes", "wrench"),
         ):
@@ -220,6 +225,30 @@ class PhoneWheelGui:
 
         spacer = tk.Frame(sidebar, bg=SURFACE)
         spacer.pack(fill="both", expand=True)
+
+        tk.Label(
+            sidebar,
+            text="Active preset",
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            anchor="w",
+        ).pack(fill="x", padx=4, pady=(0, 3))
+        self._sidebar_preset_btn = RoundedButton(
+            sidebar,
+            text=self.worker.preset_manager.get_active_preset().get("name", "Arcade / GTA"),
+            icon_name="layers",
+            command=lambda: self._select_tab("presets"),
+            bg_color=TONAL,
+            fg_color=TEXT_PRIMARY,
+            outer_bg=SURFACE,
+            hover_bg=PRESSED_BG,
+            font=self._font(9, "bold"),
+            radius=10,
+            height=34,
+            anchor="w",
+        )
+        self._sidebar_preset_btn.pack(fill="x", pady=(0, 10))
 
         tk.Label(
             sidebar,
@@ -279,11 +308,13 @@ class PhoneWheelGui:
 
         self.pages: dict[str, tk.Frame] = {
             "monitor": self._build_monitor_page(),
+            "presets": self._build_presets_page(),
             "mapping": self._build_mapping_page(),
             "fixes": self._build_fixes_page(),
         }
         self._select_tab("monitor")
         self._refresh_backend_buttons()
+        self._refresh_presets_ui()
 
     def _build_monitor_page(self) -> tk.Frame:
         page = tk.Frame(self.content, bg=BG)
@@ -602,6 +633,8 @@ class PhoneWheelGui:
             ).grid(row=0, column=col, sticky="nsew", padx=(0, 2), pady=(0, 4))
 
         def on_map_change(*_args: object) -> None:
+            if self._suppress_map_save:
+                return
             updated = {k: var.get() for k, var in self._map_vars.items()}
             self.worker.update_x360_mapping(updated)
 
@@ -712,6 +745,267 @@ class PhoneWheelGui:
             anchor="w",
         ).pack(fill="x")
         return page
+
+    def _build_presets_page(self) -> tk.Frame:
+        page = tk.Frame(self.content, bg=BG)
+        hdr = tk.Frame(page, bg=BG)
+        hdr.pack(fill="x", pady=(0, 12))
+        ico = tk.Canvas(hdr, width=18, height=18, bg=BG, highlightthickness=0)
+        ico.pack(side="left", padx=(0, 8))
+        draw_lucide_icon(ico, "layers", 0, 0, 18, ACCENT, 1.8)
+        tk.Label(
+            hdr,
+            text="Driving Presets (2-Way Wi-Fi Sync)",
+            bg=BG,
+            fg=TEXT_PRIMARY,
+            font=self._font(14, "bold"),
+            anchor="w",
+        ).pack(side="left")
+
+        top_card = RoundedCard(page, SURFACE, BG, radius=16, padx=14, pady=12)
+        top_card.pack(fill="x", pady=(0, 12))
+        t_inner = top_card.inner
+
+        top_row = tk.Frame(t_inner, bg=SURFACE)
+        top_row.pack(fill="x")
+        left_col = tk.Frame(top_row, bg=SURFACE)
+        left_col.pack(side="left", fill="x", expand=True)
+        self._preset_active_title = tk.Label(
+            left_col,
+            text="Arcade / GTA",
+            bg=SURFACE,
+            fg=TEXT_PRIMARY,
+            font=self._font(13, "bold"),
+            anchor="w",
+        )
+        self._preset_active_title.pack(fill="x")
+        self._preset_active_sub = tk.Label(
+            left_col,
+            text="Changes auto-save and sync automatically when your phone connects.",
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            anchor="w",
+        )
+        self._preset_active_sub.pack(fill="x", pady=(2, 0))
+
+        btn_row = tk.Frame(top_row, bg=SURFACE)
+        btn_row.pack(side="right")
+        new_btn = RoundedButton(
+            btn_row,
+            text="+ New Preset",
+            command=self._pc_create_preset,
+            bg_color=ACCENT,
+            fg_color="#FFFFFF",
+            outer_bg=SURFACE,
+            hover_bg=ACCENT_HOVER,
+            font=self._font(9, "bold"),
+            radius=9,
+            height=34,
+        )
+        new_btn.configure(width=116)
+        new_btn.pack(side="left", padx=(0, 6))
+
+        dup_btn = RoundedButton(
+            btn_row,
+            text="Duplicate Active",
+            command=self._pc_duplicate_active,
+            bg_color=TONAL,
+            fg_color=TEXT_PRIMARY,
+            outer_bg=SURFACE,
+            hover_bg=PRESSED_BG,
+            font=self._font(9, "bold"),
+            radius=9,
+            height=34,
+        )
+        dup_btn.configure(width=130)
+        dup_btn.pack(side="left")
+
+        list_card = RoundedCard(page, SURFACE, BG, radius=16, padx=14, pady=12)
+        list_card.pack(fill="both", expand=True)
+        self._presets_list_frame = tk.Frame(list_card.inner, bg=SURFACE)
+        self._presets_list_frame.pack(fill="both", expand=True)
+        return page
+
+    def _preset_summary_text(self, preset: dict[str, Any]) -> str:
+        steer = preset.get("steer") or {}
+        pg = preset.get("pedal_gear") or {}
+        pc = preset.get("pc_mapping") or {}
+        lock = int(round(float(steer.get("lock_to_lock_deg", 180))))
+        mode = pg.get("gearbox_mode", "DCT")
+        gear_txt = "Manual" if mode == "MANUAL" else "DCT"
+        backend = str(pc.get("backend", "x360")).upper()
+        kind = "Built-in" if preset.get("is_built_in") else "Custom"
+        mod = " · Modified" if is_modified_builtin(preset) else ""
+        return f"{lock}° · {gear_txt} · {backend} · {kind}{mod}"
+
+    def _refresh_presets_ui(self) -> None:
+        active = self.worker.preset_manager.get_active_preset()
+        presets = self.worker.preset_manager.visible_presets()
+        if hasattr(self, "_sidebar_preset_btn"):
+            self._sidebar_preset_btn.configure(text=str(active.get("name", "Preset")))
+        if hasattr(self, "_preset_active_title"):
+            self._preset_active_title.configure(text=str(active.get("name", "Preset")))
+            self._preset_active_sub.configure(
+                text=f"{self._preset_summary_text(active)} · Auto-saves & syncs with Android"
+            )
+        if hasattr(self, "_presets_list_frame"):
+            for child in self._presets_list_frame.winfo_children():
+                child.destroy()
+            for p in presets:
+                pid = str(p.get("id", ""))
+                is_active = pid == active.get("id")
+                row_bg = ACCENT_TINT if is_active else TONAL
+                row = tk.Frame(self._presets_list_frame, bg=row_bg, padx=10, pady=8)
+                row.pack(fill="x", pady=(0, 6))
+
+                info = tk.Frame(row, bg=row_bg)
+                info.pack(side="left", fill="x", expand=True)
+                tk.Label(
+                    info,
+                    text=str(p.get("name", pid)),
+                    bg=row_bg,
+                    fg=ACCENT if is_active else TEXT_PRIMARY,
+                    font=self._font(10, "bold"),
+                    anchor="w",
+                ).pack(fill="x")
+                tk.Label(
+                    info,
+                    text=self._preset_summary_text(p),
+                    bg=row_bg,
+                    fg=TEXT_SECONDARY,
+                    font=self._font(9),
+                    anchor="w",
+                ).pack(fill="x")
+
+                actions = tk.Frame(row, bg=row_bg)
+                actions.pack(side="right")
+
+                if not is_active:
+                    sel_btn = RoundedButton(
+                        actions,
+                        text="Activate",
+                        command=lambda target_id=pid: self._pc_select_preset(target_id),
+                        bg_color=ACCENT,
+                        fg_color="#FFFFFF",
+                        outer_bg=row_bg,
+                        hover_bg=ACCENT_HOVER,
+                        font=self._font(9, "bold"),
+                        radius=8,
+                        height=28,
+                    )
+                    sel_btn.configure(width=76)
+                    sel_btn.pack(side="left", padx=(4, 0))
+                else:
+                    tk.Label(
+                        actions,
+                        text="Active",
+                        bg=row_bg,
+                        fg=ACCENT,
+                        font=self._font(9, "bold"),
+                        padx=8,
+                    ).pack(side="left")
+
+                if is_modified_builtin(p):
+                    rst_btn = RoundedButton(
+                        actions,
+                        text="Reset",
+                        command=lambda target_id=pid: self.worker.reset_builtin_preset(target_id),
+                        bg_color="#292114",
+                        fg_color="#F59E0B",
+                        outer_bg=row_bg,
+                        hover_bg="#3A2D18",
+                        font=self._font(9, "bold"),
+                        radius=8,
+                        height=28,
+                    )
+                    rst_btn.configure(width=64)
+                    rst_btn.pack(side="left", padx=(4, 0))
+
+                if not p.get("is_built_in"):
+                    ren_btn = RoundedButton(
+                        actions,
+                        text="Rename",
+                        command=lambda target_id=pid, cur_name=str(p.get("name", "")): self._pc_rename_preset(target_id, cur_name),
+                        bg_color=SURFACE,
+                        fg_color=TEXT_PRIMARY,
+                        outer_bg=row_bg,
+                        hover_bg=PRESSED_BG,
+                        font=self._font(9, "bold"),
+                        radius=8,
+                        height=28,
+                    )
+                    ren_btn.configure(width=70)
+                    ren_btn.pack(side="left", padx=(4, 0))
+
+                    del_btn = RoundedButton(
+                        actions,
+                        text="Delete",
+                        command=lambda target_id=pid, cur_name=str(p.get("name", "")): self._pc_delete_preset(target_id, cur_name),
+                        bg_color="#2B1719",
+                        fg_color="#EF4444",
+                        outer_bg=row_bg,
+                        hover_bg="#3D2023",
+                        font=self._font(9, "bold"),
+                        radius=8,
+                        height=28,
+                    )
+                    del_btn.configure(width=64)
+                    del_btn.pack(side="left", padx=(4, 0))
+
+        # Sync CPM 2 mapping controls with active preset without re-triggering save
+        if hasattr(self, "_map_vars"):
+            cur_map = self.worker.x360_button_map or {}
+            self._suppress_map_save = True
+            try:
+                for k, var in self._map_vars.items():
+                    if k in cur_map and var.get() != cur_map[k]:
+                        var.set(cur_map[k])
+            finally:
+                self._suppress_map_save = False
+        if hasattr(self, "_manual_mode_btns"):
+            self._refresh_manual_mode_buttons()
+        if hasattr(self, "_x360_btn"):
+            self._refresh_backend_buttons()
+
+    def _pc_select_preset(self, preset_id: str) -> None:
+        self.worker.select_preset(preset_id)
+        self._refresh_presets_ui()
+
+    def _pc_create_preset(self) -> None:
+        name = simpledialog.askstring("New Preset", "Enter preset name:", parent=self.root)
+        if name and name.strip():
+            self.worker.create_preset(name.strip(), copy_from_current=True)
+            self._refresh_presets_ui()
+
+    def _pc_duplicate_active(self) -> None:
+        active = self.worker.preset_manager.get_active_preset()
+        default_name = f"{active.get('name', 'Preset')} Copy"
+        name = simpledialog.askstring(
+            "Duplicate Preset",
+            "New preset name:",
+            initialvalue=default_name,
+            parent=self.root,
+        )
+        if name and name.strip():
+            self.worker.duplicate_preset(str(active["id"]), new_name=name.strip())
+            self._refresh_presets_ui()
+
+    def _pc_rename_preset(self, preset_id: str, current_name: str) -> None:
+        name = simpledialog.askstring(
+            "Rename Preset",
+            "New preset name:",
+            initialvalue=current_name,
+            parent=self.root,
+        )
+        if name and name.strip():
+            self.worker.rename_preset(preset_id, name.strip())
+            self._refresh_presets_ui()
+
+    def _pc_delete_preset(self, preset_id: str, current_name: str) -> None:
+        if messagebox.askyesno("Delete Preset", f"Delete preset '{current_name}'?", parent=self.root):
+            self.worker.delete_preset(preset_id)
+            self._refresh_presets_ui()
 
     def _build_fixes_page(self) -> tk.Frame:
         page = tk.Frame(self.content, bg=BG)
@@ -1162,6 +1456,9 @@ class PhoneWheelGui:
 
     def _schedule_tick(self) -> None:
         snap: ReceiverSnapshot = self.worker.get_snapshot()
+        if snap.presets_version != self._last_presets_version:
+            self._last_presets_version = snap.presets_version
+            self._refresh_presets_ui()
         norm = snap.steer / 32767.0 if snap.steer >= 0 else snap.steer / 32768.0
         target_deg = norm * 90.0
         delta_deg = abs(target_deg - self._prev_target_deg)

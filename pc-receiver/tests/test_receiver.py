@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from presets import BUILTIN_ARCADE_ID, BUILTIN_SIM_ID, PresetManager, is_modified_builtin
 from protocol import (
     BTN_ENGINE,
     BTN_HANDBRAKE,
@@ -193,8 +195,14 @@ def test_discover_reply_format() -> None:
     assert reply == b"PW_HERE|5555|654321|GAMING-PC"
 
 
-def test_worker_monitor_fallback_handles_missing_driver_and_cleanup() -> None:
-    worker = ReceiverWorker(port=0, backend_name="monitor", failsafe_ms=300, pairing_code="123456")
+def test_worker_monitor_fallback_handles_missing_driver_and_cleanup(tmp_path: Path) -> None:
+    worker = ReceiverWorker(
+        port=0,
+        backend_name="monitor",
+        failsafe_ms=300,
+        pairing_code="123456",
+        presets_path=tmp_path / "presets.json",
+    )
     worker.start(allow_monitor_fallback=True)
     snap = worker.get_snapshot()
     assert snap.failsafe_tripped is True
@@ -241,3 +249,61 @@ def test_manual_gear_packet_and_translator_modes() -> None:
     assert hold_tx.update(-1, 1.2) == 0
     hold_tx.release_all()
     assert key_events == [("3", True), ("3", False), ("r", True), ("r", False)]
+
+
+def test_preset_manager_live_autosave_and_sync_protocol(tmp_path: Path) -> None:
+    mgr = PresetManager(presets_path=tmp_path / "presets.json")
+    assert mgr.get_active_preset()["id"] == BUILTIN_ARCADE_ID
+
+    # Live auto-save PC mapping onto active built-in + modified flag + reset
+    mgr.update_active_pc_mapping(manual_output_mode="keys_hold", now_ms=500)
+    active = mgr.get_active_preset()
+    assert active["pc_mapping"]["manual_output_mode"] == "keys_hold"
+    assert is_modified_builtin(active) is True
+
+    restored = mgr.reset_builtin(BUILTIN_ARCADE_ID, now_ms=600)
+    assert restored is not None
+    assert restored["pc_mapping"]["manual_output_mode"] == "seq_pulse"
+    assert is_modified_builtin(restored) is False
+
+    # Create & sync via PW_SYNC1
+    token_hex = f"{derive_token('123456'):08x}"
+    bad_reply, _ = mgr.handle_sync_datagram(f"PW_SYNC1|MANIFEST|00000000|{{}}", token_hex)
+    assert bad_reply is None
+
+    # Phone pushes a newer custom preset + switches active preset
+    phone_manifest = {
+        "active_preset_id": BUILTIN_SIM_ID,
+        "active_updated_at_ms": 2000,
+        "entries": [
+            {"id": BUILTIN_ARCADE_ID, "updated_at_ms": 600},
+            {"id": "custom_rally", "updated_at_ms": 1900},
+        ],
+    }
+    reply, to_apply = mgr.handle_sync_datagram(
+        f"PW_SYNC1|MANIFEST|{token_hex}|{json.dumps(phone_manifest)}",
+        token_hex,
+    )
+    assert reply is not None and to_apply is not None
+    assert to_apply["id"] == BUILTIN_SIM_ID
+    resp = json.loads(reply.decode("utf-8").split("|", 3)[3])
+    assert "custom_rally" in resp["pull_from_phone"]
+
+    custom_preset = {
+        "id": "custom_rally",
+        "name": "Rally",
+        "is_built_in": False,
+        "updated_at_ms": 1900,
+        "deleted_at_ms": None,
+        "pc_mapping": {"backend": "x360", "manual_output_mode": "keys_tap"},
+    }
+    ack, _ = mgr.handle_sync_datagram(
+        f"PW_SYNC1|PUT|{token_hex}|{json.dumps(custom_preset)}",
+        token_hex,
+    )
+    assert ack is not None and ack.startswith(f"PW_SYNC1|ACK|{token_hex}|custom_rally|1900".encode())
+
+    get_resp, _ = mgr.handle_sync_datagram(f"PW_SYNC1|GET|{token_hex}|custom_rally", token_hex)
+    assert get_resp is not None
+    got = json.loads(get_resp.decode("utf-8").split("|", 3)[3])
+    assert got["name"] == "Rally"
