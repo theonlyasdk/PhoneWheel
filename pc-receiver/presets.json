@@ -1,0 +1,234 @@
+{
+  "active_preset_id": "builtin_arcade",
+  "active_updated_at_ms": 1,
+  "presets": [
+    {
+      "id": "builtin_arcade",
+      "name": "Arcade / GTA",
+      "is_built_in": true,
+      "updated_at_ms": 1,
+      "deleted_at_ms": null,
+      "steer": {
+        "posture": "WHEEL",
+        "lock_to_lock_deg": 180.0,
+        "deadzone_deg": 1.5,
+        "curve_exponent": 1.0,
+        "smoothing_alpha": 0.15,
+        "velocity_adaptive_smoothing": true,
+        "invert": false,
+        "full_lock_haptic_bump": true
+      },
+      "pedal_gear": {
+        "pedal_curve_exponent": 1.0,
+        "max_gas_percent": 100,
+        "swap_pedals": false,
+        "auto_clutch_on_shift": false,
+        "exit_hold_confirm": true,
+        "gearbox_mode": "DCT",
+        "manual_gear_count": "SIX"
+      },
+      "layout": {
+        "offsets": "",
+        "button_mappings": "TOP_MENU:MENU;LEFT_1:CLUTCH;LEFT_2:HORN;LEFT_3:LIGHTS;RIGHT_1:SHIFT_UP;RIGHT_2:SHIFT_DOWN;RIGHT_3:CAMERA;BOTTOM_1:HANDBRAKE;BOTTOM_2:HANDBRAKE_LOCK;BOTTOM_3:ENGINE;BOTTOM_4:EXIT_CAR"
+      },
+      "pc_mapping": {
+        "backend": "x360",
+        "manual_output_mode": "seq_pulse",
+        "x360_button_map": {
+          "handbrake": "XUSB_GAMEPAD_B",
+          "handbrake_lock": "XUSB_GAMEPAD_LEFT_SHOULDER",
+          "clutch": "XUSB_GAMEPAD_RIGHT_SHOULDER",
+          "horn": "XUSB_GAMEPAD_LEFT_THUMB",
+          "lights": "XUSB_GAMEPAD_DPAD_LEFT",
+          "camera": "XUSB_GAMEPAD_BACK",
+          "engine": "XUSB_GAMEPAD_X",
+          "exit_car": "XUSB_GAMEPAD_Y",
+          "menu": "XUSB_GAMEPAD_START"
+        },
+        "manual_key_map": {
+          "-1": "r",
+          "0": "",
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5",
+          "6": "6",
+          "7": "7",
+          "8": "8"
+        }
+      }
+    },
+    {
+      "id": "builtin_sim",
+      "name": "Sim Racing",
+      "is_built_in": true,
+      "updated_at_ms": 1,
+      "deleted_at_ms": null,
+      "steer": {
+        "posture": "WHEEL",
+        "lock_to_lock_deg": 540.0,
+        "deadzone_deg": 0.5,
+        "curve_exponent": 1.15,
+        "smoothing_alpha": 0.1,
+        "velocity_adaptive_smoothing": true,
+        "invert": false,
+        "full_lock_haptic_bump": true
+      },
+      "pedal_gear": {
+        "pedal_curve_exponent": 1.2,
+        "max_gas_percent": 100,
+        "swap_pedals": false,
+        "auto_clutch_on_shift": false,
+        "exit_hold_confirm": true,
+        "gearbox_mode": "MANUAL",
+        "manual_gear_count": "SIX"
+      },
+      "layout": {
+        "offsets": "",
+        "button_mappings": "TOP_MENU:MENU;LEFT_1:CLUTCH;LEFT_2:HORN;LEFT_3:LIGHTS;RIGHT_1:SHIFT_UP;RIGHT_2:SHIFT_DOWN;RIGHT_3:CAMERA;BOTTOM_1:HANDBRAKE;BOTTOM_2:HANDBRAKE_LOCK;BOTTOM_3:ENGINE;BOTTOM_4:EXIT_CAR"
+      },
+      "pc_mapping": {
+        "backend": "x360",
+        "manual_output_mode": "keys_hold",
+        "x360_button_map": {
+          "handbrake": "XUSB_GAMEPAD_B",
+          "handbrake_lock": "XUSB_GAMEPAD_LEFT_SHOULDER",
+          "clutch": "XUSB_GAMEPAD_RIGHT_SHOULDER",
+          "horn": "XUSB_GAMEPAD_LEFT_THUMB",
+          "lights": "XUSB_GAMEPAD_DPAD_LEFT",
+          "camera": "XUSB_GAMEPAD_BACK",
+          "engine": "XUSB_GAMEPAD_X",
+          "exit_car": "XUSB_GAMEPAD_Y",
+          "menu": "XUSB_GAMEPAD_START"
+        },
+        "manual_key_map": {
+          "-1": "r",
+          "0": "",
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5",
+          "6": "6",
+          "7": "7",
+          "8": "8"
+        }
+      }
+    },
+    {
+      "id": "builtin_drift",
+      "name": "Drift",
+      "is_built_in": true,
+      "updated_at_ms": 1,
+      "deleted_at_ms": null,
+      "steer": {
+        "posture": "WHEEL",
+        "lock_to_lock_deg": 900.0,
+        "deadzone_deg": 1.0,
+        "curve_exponent": 0.8,
+        "smoothing_alpha": 0.12,
+        "velocity_adaptive_smoothing": true,
+        "invert": false,
+        "full_lock_haptic_bump": true
+      },
+      "pedal_gear": {
+        "pedal_curve_exponent": 0.9,
+        "max_gas_percent": 100,
+        "swap_pedals": false,
+        "auto_clutch_on_shift": false,
+        "exit_hold_confirm": true,
+        "gearbox_mode": "MANUAL",
+        "manual_gear_count": "SIX"
+      },
+      "layout": {
+        "offsets": "",
+        "button_mappings": "TOP_MENU:MENU;LEFT_1:CLUTCH;LEFT_2:HORN;LEFT_3:LIGHTS;RIGHT_1:SHIFT_UP;RIGHT_2:SHIFT_DOWN;RIGHT_3:CAMERA;BOTTOM_1:HANDBRAKE;BOTTOM_2:HANDBRAKE_LOCK;BOTTOM_3:ENGINE;BOTTOM_4:EXIT_CAR"
+      },
+      "pc_mapping": {
+        "backend": "x360",
+        "manual_output_mode": "seq_pulse",
+        "x360_button_map": {
+          "handbrake": "XUSB_GAMEPAD_B",
+          "handbrake_lock": "XUSB_GAMEPAD_LEFT_SHOULDER",
+          "clutch": "XUSB_GAMEPAD_RIGHT_SHOULDER",
+          "horn": "XUSB_GAMEPAD_LEFT_THUMB",
+          "lights": "XUSB_GAMEPAD_DPAD_LEFT",
+          "camera": "XUSB_GAMEPAD_BACK",
+          "engine": "XUSB_GAMEPAD_X",
+          "exit_car": "XUSB_GAMEPAD_Y",
+          "menu": "XUSB_GAMEPAD_START"
+        },
+        "manual_key_map": {
+          "-1": "r",
+          "0": "",
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5",
+          "6": "6",
+          "7": "7",
+          "8": "8"
+        }
+      }
+    },
+    {
+      "id": "builtin_truck",
+      "name": "Trucking",
+      "is_built_in": true,
+      "updated_at_ms": 1,
+      "deleted_at_ms": null,
+      "steer": {
+        "posture": "WHEEL",
+        "lock_to_lock_deg": 720.0,
+        "deadzone_deg": 2.0,
+        "curve_exponent": 1.25,
+        "smoothing_alpha": 0.22,
+        "velocity_adaptive_smoothing": true,
+        "invert": false,
+        "full_lock_haptic_bump": true
+      },
+      "pedal_gear": {
+        "pedal_curve_exponent": 1.3,
+        "max_gas_percent": 100,
+        "swap_pedals": false,
+        "auto_clutch_on_shift": true,
+        "exit_hold_confirm": true,
+        "gearbox_mode": "MANUAL",
+        "manual_gear_count": "EIGHT"
+      },
+      "layout": {
+        "offsets": "",
+        "button_mappings": "TOP_MENU:MENU;LEFT_1:CLUTCH;LEFT_2:HORN;LEFT_3:LIGHTS;RIGHT_1:SHIFT_UP;RIGHT_2:SHIFT_DOWN;RIGHT_3:CAMERA;BOTTOM_1:HANDBRAKE;BOTTOM_2:HANDBRAKE_LOCK;BOTTOM_3:ENGINE;BOTTOM_4:EXIT_CAR"
+      },
+      "pc_mapping": {
+        "backend": "x360",
+        "manual_output_mode": "keys_hold",
+        "x360_button_map": {
+          "handbrake": "XUSB_GAMEPAD_B",
+          "handbrake_lock": "XUSB_GAMEPAD_LEFT_SHOULDER",
+          "clutch": "XUSB_GAMEPAD_RIGHT_SHOULDER",
+          "horn": "XUSB_GAMEPAD_LEFT_THUMB",
+          "lights": "XUSB_GAMEPAD_DPAD_LEFT",
+          "camera": "XUSB_GAMEPAD_BACK",
+          "engine": "XUSB_GAMEPAD_X",
+          "exit_car": "XUSB_GAMEPAD_Y",
+          "menu": "XUSB_GAMEPAD_START"
+        },
+        "manual_key_map": {
+          "-1": "r",
+          "0": "",
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5",
+          "6": "6",
+          "7": "7",
+          "8": "8"
+        }
+      }
+    }
+  ]
+}

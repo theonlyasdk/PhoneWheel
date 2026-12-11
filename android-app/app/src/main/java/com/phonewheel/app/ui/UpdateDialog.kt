@@ -152,14 +152,20 @@ fun UpdatePromptDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 if (release.releaseNotes.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = WheelPalette.SurfaceTonal,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 170.dp),
+                            .heightIn(max = 120.dp),
                     ) {
                         Text(
                             text = release.releaseNotes,

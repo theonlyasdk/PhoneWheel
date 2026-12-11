@@ -889,7 +889,7 @@ class PhoneWheelGui:
         active = self.worker.preset_manager.get_active_preset()
         presets = self.worker.preset_manager.visible_presets()
         if hasattr(self, "_sidebar_preset_btn"):
-            self._sidebar_preset_btn.configure(text=str(active.get("name", "Preset")))
+            self._sidebar_preset_btn.configure_text(str(active.get("name", "Preset")))
         if hasattr(self, "_preset_active_title"):
             self._preset_active_title.configure(text=str(active.get("name", "Preset")))
             self._preset_active_sub.configure(
