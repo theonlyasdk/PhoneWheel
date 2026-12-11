@@ -338,7 +338,10 @@ def launch_windows_self_update(
     script_path = new_exe.parent / "apply_update.ps1"
     script_path.write_text(build_windows_update_script(new_exe, target, pid), encoding="utf-8")
 
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    creationflags = (
+        getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    )
     if can_write_directory(target.parent):
         subprocess.Popen(
             [

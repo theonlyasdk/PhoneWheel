@@ -10,7 +10,7 @@ Turn an Android phone into a low-latency steering wheel, analog pedals, and a vi
 
 No ads, no purchases, no accounts, and no analytics — only local Wi-Fi UDP packets straight to your PC.
 
-**[Website & Interactive Gallery](https://theonlyasdk.github.io/PhoneWheel/)** · **[Download v1.2.5](https://github.com/theonlyasdk/PhoneWheel/releases/latest)**
+**[Website & Interactive Gallery](https://theonlyasdk.github.io/PhoneWheel/)** · **[Download v1.2.6](https://github.com/theonlyasdk/PhoneWheel/releases/latest)**
 
 ---
 
@@ -29,12 +29,12 @@ No ads, no purchases, no accounts, and no analytics — only local Wi-Fi UDP pac
 
 ## Quick Start
 
-1. Download **`PhoneWheelReceiver-v1.2.5.exe`** and **`PhoneWheel-v1.2.5.apk`** from [Releases](https://github.com/theonlyasdk/PhoneWheel/releases/latest).
-2. Run **`PhoneWheelReceiver-v1.2.5.exe`** on Windows.
+1. Download **`PhoneWheelReceiver-v1.2.6.exe`** and **`PhoneWheel-v1.2.6.apk`** from [Releases](https://github.com/theonlyasdk/PhoneWheel/releases/latest).
+2. Run **`PhoneWheelReceiver-v1.2.6.exe`** on Windows.
    - Click **Install ViGEmBus 1.22.0** when prompted. Don't install vJoy because active vJoy devices can lock CPM 2 steering.
    - Click **Allow Firewall (UDP)** in **Setup & Fixes** if Windows blocks incoming UDP `5555`.
    - Pick **X360** (Xbox 360) or **DS4** (PlayStation DualShock 4) in the bottom-left sidebar.
-3. Install **`PhoneWheel-v1.2.5.apk`** on Android (Android 8.0+ / API 26+).
+3. Install **`PhoneWheel-v1.2.6.apk`** on Android (Android 8.0+ / API 26+).
 4. Open **Phone Wheel** and wait for Wi-Fi auto-connect or scan the desktop **Quick Pair QR** code.
 5. Verify axes in `joy.cpl`, keep the receiver open, and launch **Car Parking Multiplayer 2** or any controller-supported PC game.
 
