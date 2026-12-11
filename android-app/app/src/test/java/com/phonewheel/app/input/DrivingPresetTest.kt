@@ -115,4 +115,19 @@ class DrivingPresetTest {
         assertEquals(270f, mergedArcade.steer.lockToLockDeg)
         assertFalse(merged.visiblePresets.any { it.id == "custom_a" })
     }
+
+    @Test
+    fun gameTailoredBuiltInsExistAndRenameMarksBuiltInModified() {
+        val builtIns = DrivingPresets.builtInPresets()
+        assertEquals(14, builtIns.size)
+        assertTrue(builtIns.any { it.id == DrivingPresets.BUILTIN_GAME_CPM2_ID })
+        assertTrue(builtIns.any { it.id == DrivingPresets.BUILTIN_GAME_FH5_ID })
+        assertTrue(builtIns.any { it.id == DrivingPresets.BUILTIN_GAME_AC_ID })
+        assertTrue(builtIns.any { it.id == DrivingPresets.BUILTIN_GAME_ETS2_ID })
+        assertTrue(builtIns.any { it.id == DrivingPresets.BUILTIN_GAME_F1_ID })
+
+        val fh5 = DrivingPresets.builtInDefaultsById(DrivingPresets.BUILTIN_GAME_FH5_ID)!!
+        assertFalse(DrivingPresets.isModifiedBuiltIn(fh5))
+        assertTrue(DrivingPresets.isModifiedBuiltIn(fh5.copy(name = "FH5 Custom")))
+    }
 }

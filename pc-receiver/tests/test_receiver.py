@@ -8,7 +8,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from presets import BUILTIN_ARCADE_ID, BUILTIN_SIM_ID, PresetManager, is_modified_builtin
+from presets import (
+    BUILTIN_ARCADE_ID,
+    BUILTIN_GAME_AC_ID,
+    BUILTIN_GAME_CPM2_ID,
+    BUILTIN_SIM_ID,
+    PresetManager,
+    built_in_presets,
+    is_modified_builtin,
+)
 from protocol import (
     BTN_ENGINE,
     BTN_HANDBRAKE,
@@ -307,3 +315,15 @@ def test_preset_manager_live_autosave_and_sync_protocol(tmp_path: Path) -> None:
     assert get_resp is not None
     got = json.loads(get_resp.decode("utf-8").split("|", 3)[3])
     assert got["name"] == "Rally"
+
+    # Built-in game presets count + renaming & resetting a built-in preset
+    assert len(built_in_presets()) == 14
+    ids = {p["id"] for p in mgr.visible_presets()}
+    assert BUILTIN_GAME_CPM2_ID in ids
+    assert BUILTIN_GAME_AC_ID in ids
+    assert mgr.rename_preset(BUILTIN_GAME_CPM2_ID, "My CPM2") is True
+    renamed = next(p for p in mgr.visible_presets() if p["id"] == BUILTIN_GAME_CPM2_ID)
+    assert renamed["name"] == "My CPM2"
+    assert is_modified_builtin(renamed) is True
+    reset_cpm2 = mgr.reset_builtin(BUILTIN_GAME_CPM2_ID)
+    assert reset_cpm2 is not None and reset_cpm2["name"] == "Car Parking Multiplayer 2"

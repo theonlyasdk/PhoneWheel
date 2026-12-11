@@ -55,6 +55,7 @@ import com.phonewheel.app.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonewheel.app.data.ConnectionConfig
@@ -272,6 +273,8 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .height(46.dp),
                 ) {
+                    CarControlIcon(type = CarIconType.ARROW_LEFT, tint = Color.White, size = 16.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text("Back to Drive", fontWeight = FontWeight.Medium)
                 }
             }
@@ -1710,12 +1713,29 @@ private fun PresetsTabContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = active.name,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 16.sp,
-                            color = WheelPalette.TextPrimary,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    haptics.triggerUiTap()
+                                    renameTarget = active
+                                }
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = active.name,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp,
+                                color = WheelPalette.TextPrimary,
+                            )
+                            CarControlIcon(
+                                type = CarIconType.PENCIL,
+                                tint = WheelPalette.TextSecondary,
+                                size = 14.dp,
+                            )
+                        }
                         if (DrivingPresets.isModifiedBuiltIn(active)) {
                             PresetBadge(
                                 text = "Modified",
@@ -1726,17 +1746,19 @@ private fun PresetsTabContent(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${active.summarySubtitle()} · Auto-saves as you adjust settings",
+                        text = "${active.summarySubtitle()} · Tap name to rename",
                         style = MaterialTheme.typography.bodySmall,
                         color = WheelPalette.TextSecondary,
                     )
                 }
-                val (syncBg, syncFg) = when (presetSyncState) {
-                    PresetSyncState.SYNCED -> Color(0x2810B981) to Color(0xFF10B981)
-                    PresetSyncState.SYNCING -> WheelPalette.AccentTint to WheelPalette.Accent
-                    PresetSyncState.OFFLINE -> WheelPalette.SurfaceTonal to WheelPalette.TextSecondary
+                if (presetSyncState != PresetSyncState.OFFLINE) {
+                    val (syncBg, syncFg) = when (presetSyncState) {
+                        PresetSyncState.SYNCED -> Color(0x2810B981) to Color(0xFF10B981)
+                        PresetSyncState.SYNCING -> WheelPalette.AccentTint to WheelPalette.Accent
+                        PresetSyncState.OFFLINE -> WheelPalette.SurfaceTonal to WheelPalette.TextSecondary
+                    }
+                    PresetBadge(text = presetSyncState.label, fg = syncFg, bg = syncBg)
                 }
-                PresetBadge(text = presetSyncState.label, fg = syncFg, bg = syncBg)
             }
         }
         ConjoinedItem(position = ConjoinedPosition.LAST) {
@@ -1755,9 +1777,16 @@ private fun PresetsTabContent(
                         .weight(1f)
                         .height(42.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CarControlIcon(type = CarIconType.PLUS, tint = Color.White, size = 16.dp)
                         Text(
-                            text = "+ New Preset",
+                            text = "New Preset",
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -1775,12 +1804,25 @@ private fun PresetsTabContent(
                         .weight(1f)
                         .height(42.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CarControlIcon(
+                            type = CarIconType.COPY,
+                            tint = WheelPalette.TextPrimary,
+                            size = 16.dp,
+                        )
                         Text(
-                            text = "Duplicate Active",
+                            text = "Duplicate \"${active.name}\"",
                             color = WheelPalette.TextPrimary,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1858,14 +1900,29 @@ private fun PresetsTabContent(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (isModified) {
-                            PresetActionChip(
-                                label = "Reset",
-                                fg = Color(0xFFF59E0B),
-                                bg = Color(0x26F59E0B),
+                            Surface(
                                 onClick = { onResetBuiltInPreset(preset.id) },
-                            )
+                                shape = RoundedCornerShape(10.dp),
+                                color = WheelPalette.SurfaceTonal,
+                                border = BorderStroke(
+                                    1.dp,
+                                    WheelPalette.TextSecondary.copy(alpha = 0.25f),
+                                ),
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    CarControlIcon(
+                                        type = CarIconType.ROTATE_CCW,
+                                        tint = WheelPalette.TextPrimary,
+                                        size = 16.dp,
+                                    )
+                                }
+                            }
                         }
                         if (!preset.isBuiltIn) {
                             PresetActionChip(
@@ -2070,15 +2127,16 @@ private fun PresetActionChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.28f)),
     ) {
         Text(
             text = label,
             color = fg,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
         )
     }
 }

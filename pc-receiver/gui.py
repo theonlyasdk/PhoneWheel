@@ -816,18 +816,26 @@ class PhoneWheelGui:
         top_row.pack(fill="x")
         left_col = tk.Frame(top_row, bg=SURFACE)
         left_col.pack(side="left", fill="x", expand=True)
+        title_row = tk.Frame(left_col, bg=SURFACE, cursor="hand2")
+        title_row.pack(fill="x")
         self._preset_active_title = tk.Label(
-            left_col,
+            title_row,
             text="Arcade / GTA",
             bg=SURFACE,
             fg=TEXT_PRIMARY,
             font=self._font(13, "bold"),
             anchor="w",
+            cursor="hand2",
         )
-        self._preset_active_title.pack(fill="x")
+        self._preset_active_title.pack(side="left")
+        edit_ico = tk.Canvas(title_row, width=14, height=14, bg=SURFACE, highlightthickness=0, cursor="hand2")
+        edit_ico.pack(side="left", padx=(6, 0))
+        draw_lucide_icon(edit_ico, "pencil", 0, 0, 14, TEXT_SECONDARY, 1.8)
+        for w_item in (title_row, self._preset_active_title, edit_ico):
+            w_item.bind("<Button-1>", lambda _e: self._pc_rename_active_preset())
         self._preset_active_sub = tk.Label(
             left_col,
-            text="Changes auto-save and sync automatically when your phone connects.",
+            text="Click name to rename · Auto-saves & syncs with Android.",
             bg=SURFACE,
             fg=TEXT_SECONDARY,
             font=self._font(9),
@@ -839,7 +847,8 @@ class PhoneWheelGui:
         btn_row.pack(side="right")
         new_btn = RoundedButton(
             btn_row,
-            text="+ New Preset",
+            text="New Preset",
+            icon_name="plus",
             command=self._pc_create_preset,
             bg_color=ACCENT,
             fg_color="#FFFFFF",
@@ -849,12 +858,13 @@ class PhoneWheelGui:
             radius=9,
             height=34,
         )
-        new_btn.configure(width=116)
+        new_btn.configure(width=118)
         new_btn.pack(side="left", padx=(0, 6))
 
-        dup_btn = RoundedButton(
+        self._dup_preset_btn = RoundedButton(
             btn_row,
-            text="Duplicate Active",
+            text="Duplicate 'Arcade / GTA'",
+            icon_name="copy",
             command=self._pc_duplicate_active,
             bg_color=TONAL,
             fg_color=TEXT_PRIMARY,
@@ -864,13 +874,48 @@ class PhoneWheelGui:
             radius=9,
             height=34,
         )
-        dup_btn.configure(width=130)
-        dup_btn.pack(side="left")
+        self._dup_preset_btn.configure(width=190)
+        self._dup_preset_btn.pack(side="left")
 
         list_card = RoundedCard(page, SURFACE, BG, radius=16, padx=14, pady=12)
         list_card.pack(fill="both", expand=True)
-        self._presets_list_frame = tk.Frame(list_card.inner, bg=SURFACE)
-        self._presets_list_frame.pack(fill="both", expand=True)
+        self._presets_scroll_canvas = tk.Canvas(
+            list_card.inner,
+            bg=SURFACE,
+            highlightthickness=0,
+            bd=0,
+        )
+        scrollbar = tk.Scrollbar(
+            list_card.inner,
+            orient="vertical",
+            command=self._presets_scroll_canvas.yview,
+        )
+        self._presets_scroll_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self._presets_scroll_canvas.pack(side="left", fill="both", expand=True)
+
+        self._presets_list_frame = tk.Frame(self._presets_scroll_canvas, bg=SURFACE)
+        self._presets_list_win = self._presets_scroll_canvas.create_window(
+            (0, 0),
+            window=self._presets_list_frame,
+            anchor="nw",
+        )
+        self._presets_list_frame.bind(
+            "<Configure>",
+            lambda _e: self._presets_scroll_canvas.configure(
+                scrollregion=self._presets_scroll_canvas.bbox("all")
+            ),
+        )
+        self._presets_scroll_canvas.bind(
+            "<Configure>",
+            lambda e: self._presets_scroll_canvas.itemconfigure(
+                self._presets_list_win, width=e.width
+            ),
+        )
+        self._presets_scroll_canvas.bind(
+            "<MouseWheel>",
+            lambda e: self._presets_scroll_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"),
+        )
         return page
 
     def _preset_summary_text(self, preset: dict[str, Any]) -> str:
@@ -888,13 +933,17 @@ class PhoneWheelGui:
     def _refresh_presets_ui(self) -> None:
         active = self.worker.preset_manager.get_active_preset()
         presets = self.worker.preset_manager.visible_presets()
+        active_name = str(active.get("name", "Preset"))
         if hasattr(self, "_sidebar_preset_btn"):
-            self._sidebar_preset_btn.configure_text(str(active.get("name", "Preset")))
+            self._sidebar_preset_btn.configure_text(active_name)
         if hasattr(self, "_preset_active_title"):
-            self._preset_active_title.configure(text=str(active.get("name", "Preset")))
+            self._preset_active_title.configure(text=active_name)
             self._preset_active_sub.configure(
-                text=f"{self._preset_summary_text(active)} · Auto-saves & syncs with Android"
+                text=f"{self._preset_summary_text(active)} · Click name to rename"
             )
+        if hasattr(self, "_dup_preset_btn"):
+            short_name = active_name if len(active_name) <= 18 else active_name[:16] + "…"
+            self._dup_preset_btn.configure_text(f"Duplicate '{short_name}'")
         if hasattr(self, "_presets_list_frame"):
             for child in self._presets_list_frame.winfo_children():
                 child.destroy()
@@ -955,17 +1004,18 @@ class PhoneWheelGui:
                 if is_modified_builtin(p):
                     rst_btn = RoundedButton(
                         actions,
-                        text="Reset",
+                        text="",
+                        icon_name="rotate-ccw",
                         command=lambda target_id=pid: self.worker.reset_builtin_preset(target_id),
-                        bg_color="#292114",
-                        fg_color="#F59E0B",
+                        bg_color=SURFACE,
+                        fg_color=TEXT_PRIMARY,
                         outer_bg=row_bg,
-                        hover_bg="#3A2D18",
+                        hover_bg=PRESSED_BG,
                         font=self._font(9, "bold"),
                         radius=8,
                         height=28,
                     )
-                    rst_btn.configure(width=64)
+                    rst_btn.configure(width=32)
                     rst_btn.pack(side="left", padx=(4, 0))
 
                 if not p.get("is_built_in"):
@@ -1036,6 +1086,10 @@ class PhoneWheelGui:
         if name and name.strip():
             self.worker.duplicate_preset(str(active["id"]), new_name=name.strip())
             self._refresh_presets_ui()
+
+    def _pc_rename_active_preset(self) -> None:
+        active = self.worker.preset_manager.get_active_preset()
+        self._pc_rename_preset(str(active["id"]), str(active.get("name", "")))
 
     def _pc_rename_preset(self, preset_id: str, current_name: str) -> None:
         name = simpledialog.askstring(

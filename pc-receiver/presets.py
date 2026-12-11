@@ -15,6 +15,16 @@ BUILTIN_ARCADE_ID = "builtin_arcade"
 BUILTIN_SIM_ID = "builtin_sim"
 BUILTIN_DRIFT_ID = "builtin_drift"
 BUILTIN_TRUCK_ID = "builtin_truck"
+BUILTIN_GAME_CPM2_ID = "builtin_game_cpm2"
+BUILTIN_GAME_FH5_ID = "builtin_game_fh5"
+BUILTIN_GAME_AC_ID = "builtin_game_ac"
+BUILTIN_GAME_BEAMNG_ID = "builtin_game_beamng"
+BUILTIN_GAME_ETS2_ID = "builtin_game_ets2"
+BUILTIN_GAME_F1_ID = "builtin_game_f1"
+BUILTIN_GAME_DIRTRALLY2_ID = "builtin_game_dirtrally2"
+BUILTIN_GAME_CARX_ID = "builtin_game_carx"
+BUILTIN_GAME_GTAV_ID = "builtin_game_gtav"
+BUILTIN_GAME_NFSHEAT_ID = "builtin_game_nfsheat"
 
 DEFAULT_X360_BUTTON_MAP: dict[str, str] = {
     "handbrake": "XUSB_GAMEPAD_B",
@@ -58,152 +68,103 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _builtin_template(
+    preset_id: str,
+    name: str,
+    lock_to_lock_deg: float,
+    deadzone_deg: float,
+    curve_exponent: float,
+    smoothing_alpha: float,
+    pedal_curve_exponent: float,
+    max_gas_percent: int = 100,
+    auto_clutch_on_shift: bool = False,
+    gearbox_mode: str = "DCT",
+    manual_gear_count: str = "SIX",
+    manual_output_mode: str = "seq_pulse",
+) -> dict[str, Any]:
+    return {
+        "id": preset_id,
+        "name": name,
+        "is_built_in": True,
+        "updated_at_ms": 1,
+        "deleted_at_ms": None,
+        "steer": {
+            "posture": "WHEEL",
+            "lock_to_lock_deg": lock_to_lock_deg,
+            "deadzone_deg": deadzone_deg,
+            "curve_exponent": curve_exponent,
+            "smoothing_alpha": smoothing_alpha,
+            "velocity_adaptive_smoothing": True,
+            "invert": False,
+            "full_lock_haptic_bump": True,
+        },
+        "pedal_gear": {
+            "pedal_curve_exponent": pedal_curve_exponent,
+            "max_gas_percent": max_gas_percent,
+            "swap_pedals": False,
+            "auto_clutch_on_shift": auto_clutch_on_shift,
+            "exit_hold_confirm": True,
+            "gearbox_mode": gearbox_mode,
+            "manual_gear_count": manual_gear_count,
+        },
+        "layout": {
+            "offsets": "",
+            "button_mappings": DEFAULT_BUTTON_MAPPINGS_STR,
+        },
+        "pc_mapping": {
+            "backend": "x360",
+            "manual_output_mode": manual_output_mode,
+            "x360_button_map": dict(DEFAULT_X360_BUTTON_MAP),
+            "manual_key_map": dict(DEFAULT_MANUAL_KEY_MAP),
+        },
+    }
+
+
 def built_in_presets() -> list[dict[str, Any]]:
     return [
-        {
-            "id": BUILTIN_ARCADE_ID,
-            "name": "Arcade / GTA",
-            "is_built_in": True,
-            "updated_at_ms": 1,
-            "deleted_at_ms": None,
-            "steer": {
-                "posture": "WHEEL",
-                "lock_to_lock_deg": 180.0,
-                "deadzone_deg": 1.5,
-                "curve_exponent": 1.0,
-                "smoothing_alpha": 0.15,
-                "velocity_adaptive_smoothing": True,
-                "invert": False,
-                "full_lock_haptic_bump": True,
-            },
-            "pedal_gear": {
-                "pedal_curve_exponent": 1.0,
-                "max_gas_percent": 100,
-                "swap_pedals": False,
-                "auto_clutch_on_shift": False,
-                "exit_hold_confirm": True,
-                "gearbox_mode": "DCT",
-                "manual_gear_count": "SIX",
-            },
-            "layout": {
-                "offsets": "",
-                "button_mappings": DEFAULT_BUTTON_MAPPINGS_STR,
-            },
-            "pc_mapping": {
-                "backend": "x360",
-                "manual_output_mode": "seq_pulse",
-                "x360_button_map": dict(DEFAULT_X360_BUTTON_MAP),
-                "manual_key_map": dict(DEFAULT_MANUAL_KEY_MAP),
-            },
-        },
-        {
-            "id": BUILTIN_SIM_ID,
-            "name": "Sim Racing",
-            "is_built_in": True,
-            "updated_at_ms": 1,
-            "deleted_at_ms": None,
-            "steer": {
-                "posture": "WHEEL",
-                "lock_to_lock_deg": 540.0,
-                "deadzone_deg": 0.5,
-                "curve_exponent": 1.15,
-                "smoothing_alpha": 0.10,
-                "velocity_adaptive_smoothing": True,
-                "invert": False,
-                "full_lock_haptic_bump": True,
-            },
-            "pedal_gear": {
-                "pedal_curve_exponent": 1.20,
-                "max_gas_percent": 100,
-                "swap_pedals": False,
-                "auto_clutch_on_shift": False,
-                "exit_hold_confirm": True,
-                "gearbox_mode": "MANUAL",
-                "manual_gear_count": "SIX",
-            },
-            "layout": {
-                "offsets": "",
-                "button_mappings": DEFAULT_BUTTON_MAPPINGS_STR,
-            },
-            "pc_mapping": {
-                "backend": "x360",
-                "manual_output_mode": "keys_hold",
-                "x360_button_map": dict(DEFAULT_X360_BUTTON_MAP),
-                "manual_key_map": dict(DEFAULT_MANUAL_KEY_MAP),
-            },
-        },
-        {
-            "id": BUILTIN_DRIFT_ID,
-            "name": "Drift",
-            "is_built_in": True,
-            "updated_at_ms": 1,
-            "deleted_at_ms": None,
-            "steer": {
-                "posture": "WHEEL",
-                "lock_to_lock_deg": 900.0,
-                "deadzone_deg": 1.0,
-                "curve_exponent": 0.80,
-                "smoothing_alpha": 0.12,
-                "velocity_adaptive_smoothing": True,
-                "invert": False,
-                "full_lock_haptic_bump": True,
-            },
-            "pedal_gear": {
-                "pedal_curve_exponent": 0.90,
-                "max_gas_percent": 100,
-                "swap_pedals": False,
-                "auto_clutch_on_shift": False,
-                "exit_hold_confirm": True,
-                "gearbox_mode": "MANUAL",
-                "manual_gear_count": "SIX",
-            },
-            "layout": {
-                "offsets": "",
-                "button_mappings": DEFAULT_BUTTON_MAPPINGS_STR,
-            },
-            "pc_mapping": {
-                "backend": "x360",
-                "manual_output_mode": "seq_pulse",
-                "x360_button_map": dict(DEFAULT_X360_BUTTON_MAP),
-                "manual_key_map": dict(DEFAULT_MANUAL_KEY_MAP),
-            },
-        },
-        {
-            "id": BUILTIN_TRUCK_ID,
-            "name": "Trucking",
-            "is_built_in": True,
-            "updated_at_ms": 1,
-            "deleted_at_ms": None,
-            "steer": {
-                "posture": "WHEEL",
-                "lock_to_lock_deg": 720.0,
-                "deadzone_deg": 2.0,
-                "curve_exponent": 1.25,
-                "smoothing_alpha": 0.22,
-                "velocity_adaptive_smoothing": True,
-                "invert": False,
-                "full_lock_haptic_bump": True,
-            },
-            "pedal_gear": {
-                "pedal_curve_exponent": 1.30,
-                "max_gas_percent": 100,
-                "swap_pedals": False,
-                "auto_clutch_on_shift": True,
-                "exit_hold_confirm": True,
-                "gearbox_mode": "MANUAL",
-                "manual_gear_count": "EIGHT",
-            },
-            "layout": {
-                "offsets": "",
-                "button_mappings": DEFAULT_BUTTON_MAPPINGS_STR,
-            },
-            "pc_mapping": {
-                "backend": "x360",
-                "manual_output_mode": "keys_hold",
-                "x360_button_map": dict(DEFAULT_X360_BUTTON_MAP),
-                "manual_key_map": dict(DEFAULT_MANUAL_KEY_MAP),
-            },
-        },
+        _builtin_template(BUILTIN_ARCADE_ID, "Arcade / GTA", 180.0, 1.5, 1.0, 0.15, 1.0),
+        _builtin_template(
+            BUILTIN_SIM_ID, "Sim Racing", 540.0, 0.5, 1.15, 0.10, 1.20,
+            gearbox_mode="MANUAL", manual_output_mode="keys_hold",
+        ),
+        _builtin_template(
+            BUILTIN_DRIFT_ID, "Drift", 900.0, 1.0, 0.80, 0.12, 0.90,
+            gearbox_mode="MANUAL", manual_output_mode="seq_pulse",
+        ),
+        _builtin_template(
+            BUILTIN_TRUCK_ID, "Trucking", 720.0, 2.0, 1.25, 0.22, 1.30,
+            auto_clutch_on_shift=True, gearbox_mode="MANUAL", manual_gear_count="EIGHT",
+            manual_output_mode="keys_hold",
+        ),
+        _builtin_template(
+            BUILTIN_GAME_CPM2_ID, "Car Parking Multiplayer 2", 180.0, 1.5, 1.0, 0.14, 1.10,
+            max_gas_percent=85,
+        ),
+        _builtin_template(BUILTIN_GAME_FH5_ID, "Forza Horizon 5", 360.0, 1.0, 1.05, 0.12, 1.05),
+        _builtin_template(
+            BUILTIN_GAME_AC_ID, "Assetto Corsa", 900.0, 0.5, 1.0, 0.08, 1.25,
+            gearbox_mode="MANUAL", manual_output_mode="keys_hold",
+        ),
+        _builtin_template(
+            BUILTIN_GAME_BEAMNG_ID, "BeamNG.drive", 720.0, 1.0, 1.10, 0.12, 1.20,
+            auto_clutch_on_shift=True, gearbox_mode="MANUAL", manual_output_mode="keys_hold",
+        ),
+        _builtin_template(
+            BUILTIN_GAME_ETS2_ID, "Euro Truck Simulator 2", 900.0, 2.0, 1.30, 0.22, 1.35,
+            auto_clutch_on_shift=True, gearbox_mode="MANUAL", manual_gear_count="EIGHT",
+            manual_output_mode="keys_hold",
+        ),
+        _builtin_template(BUILTIN_GAME_F1_ID, "F1 24", 360.0, 0.5, 1.0, 0.06, 1.15),
+        _builtin_template(
+            BUILTIN_GAME_DIRTRALLY2_ID, "Dirt Rally 2.0", 540.0, 0.8, 0.90, 0.09, 1.0,
+            gearbox_mode="MANUAL", manual_output_mode="seq_pulse",
+        ),
+        _builtin_template(
+            BUILTIN_GAME_CARX_ID, "CarX Drift Racing Online", 900.0, 1.0, 0.80, 0.11, 0.90,
+            gearbox_mode="MANUAL", manual_output_mode="seq_pulse",
+        ),
+        _builtin_template(BUILTIN_GAME_GTAV_ID, "Grand Theft Auto V", 180.0, 2.0, 0.95, 0.16, 1.0),
+        _builtin_template(BUILTIN_GAME_NFSHEAT_ID, "Need for Speed Heat", 240.0, 1.5, 0.85, 0.12, 0.95),
     ]
 
 
@@ -218,7 +179,8 @@ def is_modified_builtin(preset: dict[str, Any]) -> bool:
     if base is None:
         return False
     return (
-        preset.get("steer") != base.get("steer")
+        preset.get("name") != base.get("name")
+        or preset.get("steer") != base.get("steer")
         or preset.get("pedal_gear") != base.get("pedal_gear")
         or preset.get("layout") != base.get("layout")
         or preset.get("pc_mapping") != base.get("pc_mapping")
@@ -397,7 +359,7 @@ class PresetManager:
         ts = now_ms if now_ms is not None else _now_ms()
         with self._lock:
             for p in self._store["presets"]:
-                if p["id"] == preset_id and not p.get("is_built_in") and p.get("deleted_at_ms") is None:
+                if p["id"] == preset_id and p.get("deleted_at_ms") is None:
                     p["name"] = clean
                     p["updated_at_ms"] = ts
                     self._save_locked(self._store)

@@ -222,19 +222,25 @@ class RoundedButton(tk.Canvas):
         else:
             cx = w / 2.0
             if self._icon_name:
-                est_text_w = len(self._text) * 6.8
-                total_w = icon_size + 7.0 + est_text_w
-                ix = max(10.0, cx - total_w / 2.0)
-                draw_lucide_icon(
-                    self, self._icon_name, ix, (h - icon_size) / 2.0, icon_size, self._fg, 1.75
-                )
-                self.create_text(
-                    ix + icon_size + 7.0,
-                    h / 2.0,
-                    text=self._text,
-                    fill=self._fg,
-                    font=self._font,
-                    anchor="w",
-                )
+                if not self._text:
+                    ix = max(4.0, cx - icon_size / 2.0)
+                    draw_lucide_icon(
+                        self, self._icon_name, ix, (h - icon_size) / 2.0, icon_size, self._fg, 1.75
+                    )
+                else:
+                    est_text_w = len(self._text) * 6.8
+                    total_w = icon_size + 7.0 + est_text_w
+                    ix = max(10.0, cx - total_w / 2.0)
+                    draw_lucide_icon(
+                        self, self._icon_name, ix, (h - icon_size) / 2.0, icon_size, self._fg, 1.75
+                    )
+                    self.create_text(
+                        ix + icon_size + 7.0,
+                        h / 2.0,
+                        text=self._text,
+                        fill=self._fg,
+                        font=self._font,
+                        anchor="w",
+                    )
             else:
                 self.create_text(cx, h / 2.0, text=self._text, fill=self._fg, font=self._font, anchor="center")

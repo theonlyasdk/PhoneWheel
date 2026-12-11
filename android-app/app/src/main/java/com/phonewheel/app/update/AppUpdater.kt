@@ -73,7 +73,7 @@ enum class UpdateStage {
 
 data class AppUpdateState(
     val stage: UpdateStage = UpdateStage.IDLE,
-    val currentVersion: String = "1.2.6",
+    val currentVersion: String = "1.2.7",
     val release: ReleaseInfo? = null,
     val downloadedApkPath: String? = null,
     val bytesDownloaded: Long = 0L,
@@ -101,7 +101,7 @@ object AppUpdater {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0)
         }.getOrNull()
-        return pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.2.6"
+        return pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.2.7"
     }
 
     fun isNewerVersion(latestTag: String, currentVersion: String): Boolean {

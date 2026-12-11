@@ -396,7 +396,7 @@ object PhoneWheelRuntime {
         if (cleanName.isBlank()) return
         val now = System.currentTimeMillis()
         val updatedList = presetStore.presets.map {
-            if (it.id == presetId && !it.isBuiltIn) {
+            if (it.id == presetId && !it.isDeleted) {
                 it.copy(name = cleanName, updatedAtMs = now)
             } else {
                 it
