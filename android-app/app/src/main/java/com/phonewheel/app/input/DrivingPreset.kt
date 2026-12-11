@@ -580,7 +580,7 @@ object PresetCodec {
         return if (result.isEmpty()) fallback else result
     }
 
-    private fun parseObjectOrNull(json: String): Map<*, *>? {
+    internal fun parseObjectOrNull(json: String): Map<*, *>? {
         return try {
             val parser = MiniJsonParser(json)
             val parsed = parser.parseValue()

@@ -33,6 +33,7 @@ import com.phonewheel.app.ui.LocalWheelColors
 import com.phonewheel.app.ui.PhoneWheelTheme
 import com.phonewheel.app.ui.SetupCardScreen
 import com.phonewheel.app.ui.SplashZoomOverlay
+import com.phonewheel.app.ui.UpdatePromptDialog
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
         requestPeakRefreshRate()
         applyOrientation(PhoneWheelRuntime.steerSettings.flipLandscape)
         requestLocalNetworkIfNeeded()
+        PhoneWheelRuntime.maybeCheckForUpdatesOnStartup(this)
 
         setContent {
             PhoneWheelTheme(themeMode = PhoneWheelRuntime.appSettings.themeMode) {
@@ -134,6 +136,14 @@ class MainActivity : ComponentActivity() {
                                 splashReveal.floatValue = 1f
                                 showSplash = false
                             },
+                        )
+                    } else if (PhoneWheelRuntime.showUpdateDialog) {
+                        UpdatePromptDialog(
+                            updateState = PhoneWheelRuntime.updateState,
+                            onStartDownload = { PhoneWheelRuntime.startUpdateDownload(this@MainActivity) },
+                            onCancelDownload = { PhoneWheelRuntime.cancelUpdateDownload() },
+                            onSkipVersion = { tag -> PhoneWheelRuntime.skipUpdateVersion(tag) },
+                            onDismiss = { PhoneWheelRuntime.dismissUpdateDialog() },
                         )
                     }
                 }

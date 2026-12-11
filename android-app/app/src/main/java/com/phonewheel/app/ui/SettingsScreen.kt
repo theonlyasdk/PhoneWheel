@@ -81,6 +81,9 @@ import com.phonewheel.app.net.PresetSyncState
 import com.phonewheel.app.net.QrPairParser
 import com.phonewheel.app.net.UdpDiscovery
 import com.phonewheel.app.state.WheelStateHolder
+import com.phonewheel.app.update.AppUpdateState
+import com.phonewheel.app.update.AppUpdater
+import com.phonewheel.app.update.UpdateStage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,6 +129,11 @@ fun SettingsScreen(
     presetStore: PresetStoreState,
     presetSyncState: PresetSyncState,
     sensorName: String,
+    updateState: AppUpdateState,
+    autoUpdateEnabled: Boolean,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onToggleAutoUpdate: (Boolean) -> Unit,
     onSelectPreset: (String) -> Unit,
     onCreatePreset: (String, Boolean) -> Unit,
     onDuplicatePreset: (String, String) -> Unit,
@@ -1085,13 +1093,7 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.ABOUT -> {
-                    val pkgInfo = remember(context) {
-                        runCatching {
-                            @Suppress("DEPRECATION")
-                            context.packageManager.getPackageInfo(context.packageName, 0)
-                        }.getOrNull()
-                    }
-                    val versionLabel = pkgInfo?.versionName ?: "1.2.2"
+                    val versionLabel = remember(context) { AppUpdater.appVersionName(context) }
                     val openUrl: (String) -> Unit = { url ->
                         haptics.triggerUiTap()
                         try {
@@ -1197,6 +1199,89 @@ fun SettingsScreen(
                             position = ConjoinedPosition.LAST,
                             label = "Privacy",
                             value = "Zero ads, zero tracking, local Wi-Fi only",
+                        )
+                    }
+
+                    SectionLabel("Updates")
+                    ConjoinedGroup {
+                        ConjoinedItem(position = ConjoinedPosition.FIRST) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    val hasRelease = updateState.release != null
+                                    val headline = when (updateState.stage) {
+                                        UpdateStage.AVAILABLE -> "Update available: ${updateState.release?.tagName}"
+                                        UpdateStage.READY_TO_INSTALL -> "Ready to install: ${updateState.release?.tagName}"
+                                        UpdateStage.DOWNLOADING -> "Downloading ${updateState.release?.tagName}…"
+                                        UpdateStage.CHECKING -> "Checking for updates…"
+                                        UpdateStage.UP_TO_DATE -> "Up to date"
+                                        UpdateStage.ERROR -> "Update check failed"
+                                        UpdateStage.IDLE -> "App Updates"
+                                    }
+                                    Text(
+                                        text = headline,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        color = if (hasRelease) WheelPalette.Accent else WheelPalette.TextPrimary,
+                                    )
+                                    Text(
+                                        text = updateState.statusMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (updateState.stage == UpdateStage.ERROR) {
+                                            Color(0xFFF87171)
+                                        } else {
+                                            WheelPalette.TextSecondary
+                                        },
+                                    )
+                                }
+                                val isBusy = updateState.stage == UpdateStage.CHECKING
+                                val hasReadyOrAvail = updateState.release != null &&
+                                    (updateState.stage == UpdateStage.AVAILABLE ||
+                                        updateState.stage == UpdateStage.READY_TO_INSTALL ||
+                                        updateState.stage == UpdateStage.DOWNLOADING)
+                                Button(
+                                    onClick = {
+                                        haptics.triggerUiTap()
+                                        if (hasReadyOrAvail) {
+                                            onOpenUpdateDialog()
+                                        } else {
+                                            onCheckForUpdates()
+                                        }
+                                    },
+                                    enabled = !isBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (hasReadyOrAvail) WheelPalette.Accent else WheelPalette.SurfaceTonal,
+                                        contentColor = if (hasReadyOrAvail) Color.White else WheelPalette.TextPrimary,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = when {
+                                            updateState.stage == UpdateStage.CHECKING -> "Checking…"
+                                            updateState.stage == UpdateStage.DOWNLOADING -> "Progress"
+                                            updateState.stage == UpdateStage.READY_TO_INSTALL -> "Install"
+                                            updateState.stage == UpdateStage.AVAILABLE -> "Update"
+                                            else -> "Check Now"
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                        ConjoinedSwitchItem(
+                            position = ConjoinedPosition.LAST,
+                            title = "Check for updates on startup",
+                            subtitle = "Automatically check GitHub Releases every 6 hours",
+                            checked = autoUpdateEnabled,
+                            haptics = haptics,
+                            onCheckedChange = onToggleAutoUpdate,
                         )
                     }
 

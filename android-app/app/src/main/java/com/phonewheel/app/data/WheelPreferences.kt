@@ -27,6 +27,12 @@ data class ConnectionConfig(
     val setupDone: Boolean = false,
 )
 
+data class UpdatePreferences(
+    val autoCheckEnabled: Boolean = true,
+    val lastCheckMs: Long = 0L,
+    val skippedTag: String = "",
+)
+
 class WheelPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("phone_wheel_prefs", Context.MODE_PRIVATE)
 
@@ -212,6 +218,22 @@ class WheelPreferences(context: Context) {
     fun savePresetStore(store: PresetStoreState) {
         prefs.edit {
             putString("presets_json", PresetCodec.encodeStore(store))
+        }
+    }
+
+    fun loadUpdatePreferences(): UpdatePreferences {
+        return UpdatePreferences(
+            autoCheckEnabled = prefs.getBoolean("auto_update_check", true),
+            lastCheckMs = prefs.getLong("last_update_check_ms", 0L),
+            skippedTag = prefs.getString("skipped_update_tag", "") ?: "",
+        )
+    }
+
+    fun saveUpdatePreferences(updatePrefs: UpdatePreferences) {
+        prefs.edit {
+            putBoolean("auto_update_check", updatePrefs.autoCheckEnabled)
+            putLong("last_update_check_ms", updatePrefs.lastCheckMs)
+            putString("skipped_update_tag", updatePrefs.skippedTag)
         }
     }
 }

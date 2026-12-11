@@ -162,6 +162,9 @@ class RoundedButton(tk.Canvas):
         self._text = text
         self._redraw()
 
+    def configure_command(self, command: Callable[[], None]) -> None:
+        self._command = command
+
     def set_enabled(
         self,
         enabled: bool,

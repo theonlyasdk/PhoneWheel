@@ -4,11 +4,14 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.phonewheel.app.data.ConnectionConfig
+import com.phonewheel.app.data.UpdatePreferences
 import com.phonewheel.app.data.WheelPreferences
 import com.phonewheel.app.haptics.HapticController
 import com.phonewheel.app.input.AppSettings
@@ -30,6 +33,14 @@ import com.phonewheel.app.net.UdpDiscovery
 import com.phonewheel.app.net.UdpSenderThread
 import com.phonewheel.app.sensor.SteerSensorManager
 import com.phonewheel.app.state.WheelStateHolder
+import com.phonewheel.app.update.AppUpdateState
+import com.phonewheel.app.update.AppUpdater
+import com.phonewheel.app.update.UpdateCancelledException
+import com.phonewheel.app.update.UpdateCheckOutcome
+import com.phonewheel.app.update.UpdateStage
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Shared process-level runtime bridging MainActivity (Drive) and SettingsActivity
@@ -68,8 +79,22 @@ object PhoneWheelRuntime {
         private set
     var presetSyncState by mutableStateOf(PresetSyncState.OFFLINE)
         private set
+    var updatePreferences by mutableStateOf(UpdatePreferences())
+        private set
+    var updateState by mutableStateOf(AppUpdateState())
+        private set
+    var showUpdateDialog by mutableStateOf(false)
+        private set
 
     private lateinit var presetSyncClient: PresetSyncClient
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val updateExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "PhoneWheel-Updater").apply { isDaemon = true }
+    }
+    private val updateDownloadCancelled = AtomicBoolean(false)
+
+    @Volatile
+    private var startupUpdateCheckAttempted = false
 
     @Volatile
     var hasShownLaunchSplash: Boolean = false
@@ -99,6 +124,10 @@ object PhoneWheelRuntime {
         customLayoutConfig = prefs.loadCustomLayout()
         presetStore = prefs.loadPresetStore(steerSettings, appSettings, customLayoutConfig)
         applyPresetFieldsLocally(presetStore.activePreset)
+
+        val currentVer = AppUpdater.appVersionName(appCtx)
+        updatePreferences = prefs.loadUpdatePreferences()
+        updateState = AppUpdateState(currentVersion = currentVer)
 
         presetSyncClient = PresetSyncClient(
             storeProvider = { presetStore },
@@ -500,5 +529,187 @@ object PhoneWheelRuntime {
             isDaemon = true
             start()
         }
+    }
+
+    fun maybeCheckForUpdatesOnStartup(context: Context) {
+        ensureInitialized(context)
+        if (startupUpdateCheckAttempted) return
+        startupUpdateCheckAttempted = true
+        if (!updatePreferences.autoCheckEnabled) return
+        val now = System.currentTimeMillis()
+        if (now - updatePreferences.lastCheckMs < AppUpdater.AUTO_CHECK_INTERVAL_MS) return
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdatesNow(context: Context) {
+        ensureInitialized(context)
+        checkForUpdates(manual = true)
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (updateState.stage == UpdateStage.CHECKING || updateState.stage == UpdateStage.DOWNLOADING) {
+            return
+        }
+        val currentVer = updateState.currentVersion
+        updateState = updateState.copy(
+            stage = UpdateStage.CHECKING,
+            statusMessage = "Checking GitHub Releases…",
+            errorMessage = null,
+        )
+        updateExecutor.execute {
+            val outcome = AppUpdater.fetchLatestRelease(currentVersion = currentVer)
+            mainHandler.post {
+                val now = System.currentTimeMillis()
+                when (outcome) {
+                    is UpdateCheckOutcome.UpdateAvailable -> {
+                        val updatedPrefs = updatePreferences.copy(lastCheckMs = now)
+                        updatePreferences = updatedPrefs
+                        prefs.saveUpdatePreferences(updatedPrefs)
+
+                        val release = outcome.release
+                        val existingFile = updateState.downloadedApkPath?.let { File(it) }
+                        val alreadyDownloaded = existingFile != null &&
+                            existingFile.exists() &&
+                            updateState.release?.tagName == release.tagName
+
+                        updateState = updateState.copy(
+                            stage = if (alreadyDownloaded) UpdateStage.READY_TO_INSTALL else UpdateStage.AVAILABLE,
+                            release = release,
+                            statusMessage = if (alreadyDownloaded) {
+                                "Update ${release.tagName} ready to install"
+                            } else {
+                                "Update available: ${release.tagName}"
+                            },
+                            errorMessage = null,
+                        )
+                        if (manual || release.tagName != updatedPrefs.skippedTag) {
+                            showUpdateDialog = true
+                        }
+                    }
+
+                    is UpdateCheckOutcome.UpToDate -> {
+                        val updatedPrefs = updatePreferences.copy(lastCheckMs = now)
+                        updatePreferences = updatedPrefs
+                        prefs.saveUpdatePreferences(updatedPrefs)
+                        updateState = updateState.copy(
+                            stage = UpdateStage.UP_TO_DATE,
+                            release = null,
+                            downloadedApkPath = null,
+                            statusMessage = "You're up to date (v$currentVer)",
+                            errorMessage = null,
+                        )
+                    }
+
+                    is UpdateCheckOutcome.Error -> {
+                        updateState = updateState.copy(
+                            stage = if (manual) UpdateStage.ERROR else UpdateStage.IDLE,
+                            statusMessage = if (manual) outcome.message else "Tap Check Now to look for updates",
+                            errorMessage = if (manual) outcome.message else null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload(context: Context) {
+        ensureInitialized(context)
+        val release = updateState.release ?: return
+        if (updateState.stage == UpdateStage.DOWNLOADING) return
+        val appCtx = appContext ?: context.applicationContext
+        val currentVer = updateState.currentVersion
+
+        updateDownloadCancelled.set(false)
+        updateState = updateState.copy(
+            stage = UpdateStage.DOWNLOADING,
+            bytesDownloaded = 0L,
+            totalBytes = release.sizeBytes,
+            statusMessage = "Downloading ${release.tagName}…",
+            errorMessage = null,
+        )
+
+        updateExecutor.execute {
+            try {
+                var lastUiPostMs = 0L
+                val file = AppUpdater.downloadApk(
+                    context = appCtx,
+                    release = release,
+                    currentVersion = currentVer,
+                    onProgress = { downloaded, total ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastUiPostMs >= 80L || (total > 0L && downloaded >= total)) {
+                            lastUiPostMs = now
+                            mainHandler.post {
+                                if (updateState.stage == UpdateStage.DOWNLOADING) {
+                                    updateState = updateState.copy(
+                                        bytesDownloaded = downloaded,
+                                        totalBytes = if (total > 0L) total else release.sizeBytes,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    isCancelled = { updateDownloadCancelled.get() },
+                )
+                mainHandler.post {
+                    updateState = updateState.copy(
+                        stage = UpdateStage.READY_TO_INSTALL,
+                        downloadedApkPath = file.absolutePath,
+                        bytesDownloaded = file.length(),
+                        totalBytes = file.length(),
+                        statusMessage = "Update ${release.tagName} ready to install",
+                        errorMessage = null,
+                    )
+                }
+            } catch (_: UpdateCancelledException) {
+                mainHandler.post {
+                    updateState = updateState.copy(
+                        stage = UpdateStage.AVAILABLE,
+                        bytesDownloaded = 0L,
+                        statusMessage = "Update available: ${release.tagName}",
+                        errorMessage = null,
+                    )
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    val msg = e.message ?: "Download failed."
+                    updateState = updateState.copy(
+                        stage = UpdateStage.ERROR,
+                        statusMessage = msg,
+                        errorMessage = msg,
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadCancelled.set(true)
+    }
+
+    fun skipUpdateVersion(tag: String) {
+        val updated = updatePreferences.copy(skippedTag = tag)
+        updatePreferences = updated
+        prefs.saveUpdatePreferences(updated)
+        showUpdateDialog = false
+    }
+
+    fun openUpdateDialog() {
+        if (updateState.release != null) {
+            showUpdateDialog = true
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (updateState.stage == UpdateStage.DOWNLOADING) {
+            cancelUpdateDownload()
+        }
+        showUpdateDialog = false
+    }
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        val updated = updatePreferences.copy(autoCheckEnabled = enabled)
+        updatePreferences = updated
+        prefs.saveUpdatePreferences(updated)
     }
 }

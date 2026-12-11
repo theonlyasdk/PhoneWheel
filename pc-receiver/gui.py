@@ -9,9 +9,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 import urllib.request
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -41,8 +43,19 @@ from protocol import (
     GP_X,
     GP_Y,
 )
-from receiver import ReceiverSnapshot, ReceiverWorker
+from receiver import ReceiverSnapshot, ReceiverWorker, save_config_keys
 from ui_widgets import RoundedButton, RoundedCard, apply_windows_rounded_frame, rounded_rect_points
+from updater import (
+    AUTO_CHECK_INTERVAL_SEC,
+    ReleaseInfo,
+    UpdateCancelledError,
+    UpdateCheckResult,
+    download_and_verify_exe,
+    fetch_latest_release,
+    format_bytes_mb,
+    launch_windows_self_update,
+)
+from version import APP_VERSION
 
 BG = "#09090B"
 SURFACE = "#121216"
@@ -167,11 +180,19 @@ class PhoneWheelGui:
         self.install_btn: RoundedButton | None = None
         self.fixes_install_btn: RoundedButton | None = None
         self.fixes_fw_btn: RoundedButton | None = None
+        self.fixes_update_lbl: tk.Label | None = None
+        self.fixes_check_update_btn: RoundedButton | None = None
+        self.fixes_auto_update_btn: RoundedButton | None = None
+        self.sidebar_update_btn: RoundedButton | None = None
+        self._checking_updates = False
+        self._available_release: ReleaseInfo | None = None
+        self._update_dialog: tk.Toplevel | None = None
 
         self.worker.start(allow_monitor_fallback=True)
         self._build_layout()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._schedule_tick()
+        self.root.after(1200, self._maybe_auto_check_updates)
 
     def _font(self, size: int, weight: str = "normal") -> tuple[str, int, str]:
         return (self.font_family, size, weight)
@@ -301,6 +322,31 @@ class PhoneWheelGui:
             radius=10,
             height=40,
         ).pack(fill="x")
+
+        ver_row = tk.Frame(sidebar, bg=SURFACE)
+        ver_row.pack(fill="x", pady=(8, 0))
+        tk.Label(
+            ver_row,
+            text=f"v{APP_VERSION}",
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            anchor="w",
+        ).pack(side="left", padx=(4, 0))
+        self.sidebar_update_btn = RoundedButton(
+            ver_row,
+            text="Update",
+            icon_name="download",
+            command=self._open_available_update_dialog,
+            bg_color=ACCENT_TINT,
+            fg_color=ACCENT,
+            outer_bg=SURFACE,
+            hover_bg="#1F3454",
+            font=self._font(8, "bold"),
+            radius=8,
+            height=24,
+            width=108,
+        )
 
         # Main Content Area
         self.content = tk.Frame(container, bg=BG)
@@ -1101,6 +1147,61 @@ class PhoneWheelGui:
         self.fixes_status_lbl.pack(fill="x", pady=(0, 8))
         self._refresh_setup_button_states()
 
+        updates_card = RoundedCard(page, SURFACE, BG, radius=16, padx=14, pady=10, height=58)
+        updates_card.pack(fill="x", pady=(0, 12))
+        u_inner = updates_card.inner
+
+        u_left = tk.Frame(u_inner, bg=SURFACE)
+        u_left.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            u_left,
+            text=f"App Updates · v{APP_VERSION}",
+            bg=SURFACE,
+            fg=TEXT_PRIMARY,
+            font=self._font(10, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+        self.fixes_update_lbl = tk.Label(
+            u_left,
+            text="Checks GitHub Releases for PhoneWheelReceiver updates",
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            anchor="w",
+        )
+        self.fixes_update_lbl.pack(fill="x")
+
+        self.fixes_check_update_btn = RoundedButton(
+            u_inner,
+            text="Check Updates",
+            icon_name="refresh-cw",
+            command=lambda: self._start_update_check(manual=True),
+            bg_color=TONAL,
+            fg_color=TEXT_PRIMARY,
+            outer_bg=SURFACE,
+            hover_bg=PRESSED_BG,
+            font=self._font(9, "bold"),
+            radius=9,
+            height=34,
+            width=142,
+        )
+        self.fixes_check_update_btn.pack(side="right", padx=(6, 0))
+
+        self.fixes_auto_update_btn = RoundedButton(
+            u_inner,
+            text="Auto-Check: On" if self.config.get("auto_update_check", True) else "Auto-Check: Off",
+            command=self._toggle_auto_update_check,
+            bg_color=ACCENT_TINT if self.config.get("auto_update_check", True) else TONAL,
+            fg_color=ACCENT if self.config.get("auto_update_check", True) else TEXT_SECONDARY,
+            outer_bg=SURFACE,
+            hover_bg="#1F3454" if self.config.get("auto_update_check", True) else PRESSED_BG,
+            font=self._font(9, "bold"),
+            radius=9,
+            height=34,
+            width=126,
+        )
+        self.fixes_auto_update_btn.pack(side="right", padx=(6, 0))
+
         checklist_card = RoundedCard(page, SURFACE, BG, radius=16, padx=16, pady=14)
         checklist_card.pack(fill="both", expand=True)
         checklist = checklist_card.inner
@@ -1553,6 +1654,352 @@ class PhoneWheelGui:
                 chip.itemconfigure(txt_id, fill=bright_fg)
 
         self.root.after(16, self._schedule_tick)
+
+    def _maybe_auto_check_updates(self) -> None:
+        if not bool(self.config.get("auto_update_check", True)):
+            return
+        last_ts = float(self.config.get("last_update_check_ts", 0.0) or 0.0)
+        if time.time() - last_ts < AUTO_CHECK_INTERVAL_SEC:
+            return
+        self._start_update_check(manual=False)
+
+    def _toggle_auto_update_check(self) -> None:
+        enabled = not bool(self.config.get("auto_update_check", True))
+        self.config["auto_update_check"] = enabled
+        save_config_keys({"auto_update_check": enabled})
+        if self.fixes_auto_update_btn is not None:
+            self.fixes_auto_update_btn.configure_text("Auto-Check: On" if enabled else "Auto-Check: Off")
+            self.fixes_auto_update_btn.configure_style(
+                ACCENT_TINT if enabled else TONAL,
+                ACCENT if enabled else TEXT_SECONDARY,
+                "#1F3454" if enabled else PRESSED_BG,
+            )
+
+    def _start_update_check(self, manual: bool) -> None:
+        if self._checking_updates:
+            return
+        self._checking_updates = True
+        if self.fixes_check_update_btn is not None:
+            self.fixes_check_update_btn.set_enabled(False, text="Checking...")
+        if self.fixes_update_lbl is not None and manual:
+            self.fixes_update_lbl.configure(text="Checking GitHub Releases...", fg=TEXT_SECONDARY)
+
+        def worker_fn() -> None:
+            result = fetch_latest_release(current_version=APP_VERSION)
+            self.root.after(0, lambda: self._handle_update_check_result(result, manual))
+
+        threading.Thread(target=worker_fn, daemon=True).start()
+
+    def _handle_update_check_result(self, result: UpdateCheckResult, manual: bool) -> None:
+        self._checking_updates = False
+        if self.fixes_check_update_btn is not None:
+            self.fixes_check_update_btn.set_enabled(
+                True,
+                text="Check Updates",
+                icon_name="refresh-cw",
+                bg_color=TONAL,
+                fg_color=TEXT_PRIMARY,
+            )
+
+        if result.status == "update_available" and result.release is not None:
+            now_ts = time.time()
+            self.config["last_update_check_ts"] = now_ts
+            save_config_keys({"last_update_check_ts": now_ts})
+            self._available_release = result.release
+            if self.fixes_update_lbl is not None:
+                self.fixes_update_lbl.configure(
+                    text=f"Update available: {result.release.tag_name}",
+                    fg=ACCENT,
+                )
+            if self.sidebar_update_btn is not None:
+                self.sidebar_update_btn.configure_text(result.release.tag_name)
+                if not self.sidebar_update_btn.winfo_ismapped():
+                    self.sidebar_update_btn.pack(side="right", padx=(4, 0))
+            skipped = str(self.config.get("skipped_update_version", "") or "")
+            if manual or result.release.tag_name != skipped:
+                self._open_update_dialog(result.release)
+        elif result.status == "up_to_date":
+            now_ts = time.time()
+            self.config["last_update_check_ts"] = now_ts
+            save_config_keys({"last_update_check_ts": now_ts})
+            self._available_release = None
+            if self.sidebar_update_btn is not None and self.sidebar_update_btn.winfo_ismapped():
+                self.sidebar_update_btn.pack_forget()
+            if self.fixes_update_lbl is not None:
+                self.fixes_update_lbl.configure(
+                    text=f"Up to date (latest: {result.latest_tag})",
+                    fg="#34D399",
+                )
+        else:
+            if manual and self.fixes_update_lbl is not None:
+                self.fixes_update_lbl.configure(
+                    text=result.error_message or "Unable to check for updates.",
+                    fg=WARN_FG,
+                )
+
+    def _open_available_update_dialog(self) -> None:
+        if self._available_release is not None:
+            self._open_update_dialog(self._available_release)
+
+    def _open_update_dialog(self, release: ReleaseInfo) -> None:
+        if self._update_dialog is not None and self._update_dialog.winfo_exists():
+            self._update_dialog.lift()
+            self._update_dialog.focus_force()
+            return
+
+        is_frozen = bool(getattr(sys, "frozen", False))
+        dlg = tk.Toplevel(self.root)
+        self._update_dialog = dlg
+        dlg.title(f"Phone Wheel Update · {release.tag_name}")
+        dlg.configure(bg=BG)
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.grab_set()
+        apply_windows_rounded_frame(dlg)
+
+        w, h = 480, 390
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + max(0, (self.root.winfo_width() - w) // 2)
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - h) // 2)
+        dlg.geometry(f"{w}x{h}+{x}+{y}")
+
+        outer = tk.Frame(dlg, bg=BG, padx=16, pady=16)
+        outer.pack(fill="both", expand=True)
+
+        card = RoundedCard(outer, SURFACE, BG, radius=16, padx=16, pady=14)
+        card.pack(fill="both", expand=True)
+        inner = card.inner
+
+        tk.Label(
+            inner,
+            text="Update Available",
+            bg=SURFACE,
+            fg=TEXT_PRIMARY,
+            font=self._font(14, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+
+        size_str = format_bytes_mb(release.size_bytes)
+        meta_parts = [f"v{APP_VERSION}  ->  {release.tag_name}"]
+        if size_str:
+            meta_parts.append(size_str)
+        if not is_frozen:
+            meta_parts.append("Running from source")
+        tk.Label(
+            inner,
+            text=" · ".join(meta_parts),
+            bg=SURFACE,
+            fg=ACCENT,
+            font=self._font(10, "bold"),
+            anchor="w",
+            pady=4,
+        ).pack(fill="x")
+
+        notes_frame = tk.Frame(inner, bg=TONAL, padx=10, pady=8)
+        notes_frame.pack(fill="both", expand=True, pady=(6, 10))
+        notes_txt = tk.Text(
+            notes_frame,
+            bg=TONAL,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            relief="flat",
+            highlightthickness=0,
+            wrap="word",
+            height=9,
+        )
+        notes_txt.insert("1.0", release.release_notes or f"Phone Wheel {release.tag_name} is ready.")
+        notes_txt.configure(state="disabled")
+        notes_txt.pack(fill="both", expand=True)
+
+        progress_canvas = tk.Canvas(inner, height=8, bg=TONAL, highlightthickness=0, bd=0)
+        progress_canvas.pack(fill="x", pady=(0, 6))
+        status_lbl = tk.Label(
+            inner,
+            text=(
+                f"Ready to download {release.asset_name}"
+                if is_frozen
+                else "Source mode: download the .exe or open the GitHub Release page."
+            ),
+            bg=SURFACE,
+            fg=TEXT_SECONDARY,
+            font=self._font(9),
+            anchor="w",
+        )
+        status_lbl.pack(fill="x", pady=(0, 10))
+
+        def draw_progress(frac: float) -> None:
+            if not dlg.winfo_exists():
+                return
+            progress_canvas.delete("all")
+            pw = max(1, progress_canvas.winfo_width())
+            ph = max(1, progress_canvas.winfo_height())
+            fill_w = max(0.0, min(1.0, frac)) * pw
+            if fill_w > 1:
+                progress_canvas.create_rectangle(0, 0, fill_w, ph, fill=ACCENT, outline="")
+
+        btn_row = tk.Frame(inner, bg=SURFACE)
+        btn_row.pack(fill="x")
+
+        cancel_event = threading.Event()
+        downloading_state = {"active": False}
+
+        def close_dialog() -> None:
+            if downloading_state["active"]:
+                cancel_event.set()
+            if dlg.winfo_exists():
+                dlg.grab_release()
+                dlg.destroy()
+            self._update_dialog = None
+
+        def skip_version() -> None:
+            self.config["skipped_update_version"] = release.tag_name
+            save_config_keys({"skipped_update_version": release.tag_name})
+            close_dialog()
+
+        def start_download() -> None:
+            if downloading_state["active"]:
+                return
+            downloading_state["active"] = True
+            primary_btn.set_enabled(False, text="Downloading...")
+            skip_btn.set_enabled(False)
+            later_btn.configure_text("Cancel")
+            status_lbl.configure(text=f"Downloading {release.asset_name}...", fg=TEXT_SECONDARY)
+
+            def dl_worker() -> None:
+                try:
+                    dest_dir = Path.home() / "Downloads" if not is_frozen else None
+
+                    def on_prog(done: int, total: int) -> None:
+                        frac = (done / total) if total > 0 else 0.0
+                        msg = (
+                            f"Downloading... {round(frac * 100)}% ({format_bytes_mb(done)} / {format_bytes_mb(total)})"
+                            if total > 0
+                            else f"Downloading... {format_bytes_mb(done)}"
+                        )
+                        self.root.after(0, lambda f=frac, m=msg: (draw_progress(f), status_lbl.configure(text=m)))
+
+                    downloaded_path = download_and_verify_exe(
+                        release=release,
+                        dest_dir=dest_dir,
+                        current_version=APP_VERSION,
+                        progress_cb=on_prog,
+                        cancel_event=cancel_event,
+                    )
+
+                    def on_done() -> None:
+                        downloading_state["active"] = False
+                        if is_frozen:
+                            status_lbl.configure(text="Applying update and restarting...", fg="#34D399")
+                            try:
+                                launch_windows_self_update(downloaded_path)
+                            except Exception as exc:
+                                status_lbl.configure(text=f"Restart failed: {exc}", fg=WARN_FG)
+                                primary_btn.set_enabled(True, text="Retry Update")
+                                later_btn.configure_text("Later")
+                                return
+                            close_dialog()
+                            self._on_close()
+                        else:
+                            status_lbl.configure(
+                                text=f"Saved to {downloaded_path}",
+                                fg="#34D399",
+                            )
+                            primary_btn.set_enabled(True, text="Open Folder")
+                            primary_btn.configure_command(
+                                lambda p=downloaded_path: subprocess.Popen(["explorer", f"/select,{p}"])
+                            )
+                            skip_btn.set_enabled(True)
+                            later_btn.configure_text("Close")
+
+                    self.root.after(0, on_done)
+                except UpdateCancelledError:
+                    self.root.after(
+                        0,
+                        lambda: (
+                            downloading_state.update({"active": False}),
+                            draw_progress(0.0),
+                            status_lbl.configure(text="Download cancelled.", fg=TEXT_SECONDARY),
+                            primary_btn.set_enabled(True, text="Update & Restart" if is_frozen else "Download .exe"),
+                            skip_btn.set_enabled(True),
+                            later_btn.configure_text("Later"),
+                        ),
+                    )
+                except Exception as exc:
+                    self.root.after(
+                        0,
+                        lambda err=str(exc): (
+                            downloading_state.update({"active": False}),
+                            status_lbl.configure(text=f"Download failed: {err}", fg=WARN_FG),
+                            primary_btn.set_enabled(True, text="Retry"),
+                            skip_btn.set_enabled(True),
+                            later_btn.configure_text("Later"),
+                        ),
+                    )
+
+            threading.Thread(target=dl_worker, daemon=True).start()
+
+        primary_btn = RoundedButton(
+            btn_row,
+            text="Update & Restart" if is_frozen else "Download .exe",
+            icon_name="download",
+            command=start_download,
+            bg_color=ACCENT,
+            fg_color="#FFFFFF",
+            outer_bg=SURFACE,
+            hover_bg=ACCENT_HOVER,
+            font=self._font(9, "bold"),
+            radius=9,
+            height=36,
+            width=150,
+        )
+        primary_btn.pack(side="right", padx=(6, 0))
+
+        if not is_frozen:
+            RoundedButton(
+                btn_row,
+                text="Release Page",
+                command=lambda: webbrowser.open(release.html_url),
+                bg_color=TONAL,
+                fg_color=TEXT_PRIMARY,
+                outer_bg=SURFACE,
+                hover_bg=PRESSED_BG,
+                font=self._font(9, "bold"),
+                radius=9,
+                height=36,
+                width=105,
+            ).pack(side="right", padx=(6, 0))
+
+        later_btn = RoundedButton(
+            btn_row,
+            text="Later",
+            command=close_dialog,
+            bg_color=TONAL,
+            fg_color=TEXT_SECONDARY,
+            outer_bg=SURFACE,
+            hover_bg=PRESSED_BG,
+            font=self._font(9, "bold"),
+            radius=9,
+            height=36,
+            width=76,
+        )
+        later_btn.pack(side="right", padx=(6, 0))
+
+        skip_btn = RoundedButton(
+            btn_row,
+            text=f"Skip {release.tag_name}",
+            command=skip_version,
+            bg_color=SURFACE,
+            fg_color=TEXT_SECONDARY,
+            outer_bg=SURFACE,
+            hover_bg=TONAL,
+            font=self._font(9),
+            radius=9,
+            height=36,
+            width=96,
+        )
+        skip_btn.pack(side="left")
+
+        dlg.protocol("WM_DELETE_WINDOW", close_dialog)
 
     def _on_close(self) -> None:
         self.worker.stop()

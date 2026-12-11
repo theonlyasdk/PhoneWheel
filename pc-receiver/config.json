@@ -3,6 +3,7 @@
   "backend": "x360",
   "failsafe_ms": 300,
   "pairing_code": "",
+  "auto_update_check": true,
   "x360_button_map": {
     "handbrake": "XUSB_GAMEPAD_B",
     "horn": "XUSB_GAMEPAD_LEFT_THUMB",

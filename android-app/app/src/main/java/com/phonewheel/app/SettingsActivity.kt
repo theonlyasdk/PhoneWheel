@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.phonewheel.app.ui.LocalWheelColors
 import com.phonewheel.app.ui.PhoneWheelTheme
 import com.phonewheel.app.ui.SettingsScreen
+import com.phonewheel.app.ui.UpdatePromptDialog
 
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +56,11 @@ class SettingsActivity : ComponentActivity() {
                     presetStore = PhoneWheelRuntime.presetStore,
                     presetSyncState = PhoneWheelRuntime.presetSyncState,
                     sensorName = PhoneWheelRuntime.sensorManager.sensorName,
+                    updateState = PhoneWheelRuntime.updateState,
+                    autoUpdateEnabled = PhoneWheelRuntime.updatePreferences.autoCheckEnabled,
+                    onCheckForUpdates = { PhoneWheelRuntime.checkForUpdatesNow(this@SettingsActivity) },
+                    onOpenUpdateDialog = { PhoneWheelRuntime.openUpdateDialog() },
+                    onToggleAutoUpdate = { enabled -> PhoneWheelRuntime.setAutoUpdateEnabled(enabled) },
                     onSelectPreset = { id -> PhoneWheelRuntime.selectPreset(id) },
                     onCreatePreset = { name, copyCurrent -> PhoneWheelRuntime.createPreset(name, copyCurrent) },
                     onDuplicatePreset = { id, name -> PhoneWheelRuntime.duplicatePreset(id, name) },
@@ -93,6 +99,15 @@ class SettingsActivity : ComponentActivity() {
                     },
                     onBackToDrive = { finishWithTransition() },
                 )
+                if (PhoneWheelRuntime.showUpdateDialog) {
+                    UpdatePromptDialog(
+                        updateState = PhoneWheelRuntime.updateState,
+                        onStartDownload = { PhoneWheelRuntime.startUpdateDownload(this@SettingsActivity) },
+                        onCancelDownload = { PhoneWheelRuntime.cancelUpdateDownload() },
+                        onSkipVersion = { tag -> PhoneWheelRuntime.skipUpdateVersion(tag) },
+                        onDismiss = { PhoneWheelRuntime.dismissUpdateDialog() },
+                    )
+                }
             }
         }
     }

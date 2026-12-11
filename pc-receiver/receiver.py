@@ -138,10 +138,24 @@ def get_lan_ipv4_addresses() -> list[str]:
 
 def load_config(path: Path) -> dict[str, Any]:
     """Load config.json with sensible defaults."""
+    defaults: dict[str, Any] = {
+        "port": 5555,
+        "backend": "x360",
+        "failsafe_ms": 300,
+        "pairing_code": "",
+        "auto_update_check": True,
+        "last_update_check_ts": 0.0,
+        "skipped_update_version": "",
+    }
     if not path.exists():
-        return {"port": 5555, "backend": "x360", "failsafe_ms": 300, "pairing_code": ""}
+        return defaults
     with path.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+        loaded = json.load(fh)
+    if isinstance(loaded, dict):
+        for k, v in defaults.items():
+            loaded.setdefault(k, v)
+        return loaded
+    return defaults
 
 
 def save_config_keys(updates: dict[str, Any], config_path: Path = DEFAULT_CONFIG_PATH) -> None:
